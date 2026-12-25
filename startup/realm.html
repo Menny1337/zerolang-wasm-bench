@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Startup Probe Realm</title>
+</head>
+<body>
+<script>
+'use strict';
+// Executes a single dynamic import() or parallel wrapper import() + fetch/instantiateStreaming inside
+// a brand-new JS realm (empty ES module map), collecting observable PerformanceResourceTiming entries.
+window.__RUN_PROBE__ = async function runProbe(cfg) {
+  performance.clearResourceTimings();
+  const findRes = (urlPart) => {
+    const entries = performance.getEntriesByType('resource');
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].name.includes(urlPart)) {
+        const e = entries[i];
+        return {
+          name: e.name,
+          transferSize: e.transferSize,
+          encodedBodySize: e.encodedBodySize,
+          decodedBodySize: e.decodedBodySize,
+          fetchDurationMs: Number((e.responseEnd - e.fetchStart).toFixed(4)),
+          responseStatus: e.responseStatus ?? null,
+          nextHopProtocol: e.nextHopProtocol || '',
+        };
+      }
+    }
+    return null;
+  };
+
+  if (cfg.kind === 'js') {
+    const t0 = performance.now();
+    const mod = await import(cfg.moduleUrl);
+    const tLoaded = performance.now();
+    const res = cfg.kernel === 'lz4'
+      ? mod.runFirstValidated(cfg.payload.compressed, cfg.payload.rawLen, cfg.payload.expectedHash)
+      : (cfg.variant === 'closure'
+          ? mod.runFirstValidated(cfg.payload.items, cfg.payload.outerSize, cfg.payload.queries, cfg.payload.expectedHash)
+          : mod.runFirstValidated(cfg.payload.flat, cfg.payload.count, cfg.payload.outerSize, cfg.payload.queries, cfg.payload.expectedHash));
+    const tEnd = performance.now();
+    return {
+      ok: res.ok,
+      usedStreaming: false,
+      httpRequests: 1,
+      totalMs: tEnd - t0,
+      loadAndInitMs: tLoaded - t0,
+      firstComputeMs: tEnd - tLoaded,
+      resources: [findRes(cfg.moduleTag)].filter(Boolean),
+      moduleRef: mod,
+      instanceRef: null,
+    };
+  }
+
+  // WASM engine: fire wrapper ESM import() and WASM fetch() in parallel (realistic HTTP/2 browser loading)
+  const t0 = performance.now();
+  const wasmRespPromise = fetch(cfg.wasmUrl, { cache: cfg.fetchCache || 'default' });
+  const wrapMod = await import(cfg.wrapUrl);
+  const tWrapLoaded = performance.now();
+  const { instance, usedStreaming } = await wrapMod.instantiateFromResponse(wasmRespPromise);
+  const tInstantiated = performance.now();
+  const res = cfg.kernel === 'lz4'
+    ? wrapMod.runFirstValidated(instance, cfg.payload.compressed, cfg.payload.rawLen, cfg.payload.expectedHash)
+    : wrapMod.runFirstValidated(instance, cfg.payload.flat, cfg.payload.count, cfg.payload.outerSize, cfg.payload.queries, cfg.payload.expectedHash);
+  const tEnd = performance.now();
+  return {
+    ok: res.ok,
+    usedStreaming,
+    httpRequests: 2,
+    totalMs: tEnd - t0,
+    loadAndInitMs: tInstantiated - t0,
+    wrapperLoadMs: tWrapLoaded - t0,
+    firstComputeMs: tEnd - tInstantiated,
+    resources: [findRes(cfg.wrapTag), findRes(cfg.wasmTag)].filter(Boolean),
+    moduleRef: wrapMod,
+    instanceRef: instance,
+  };
+};
+</script>
+</body>
+</html>
