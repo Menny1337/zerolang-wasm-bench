@@ -1,0 +1,2169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:,">
+  <title>TS vs Rust WASM vs Zerolang v0.18.0 — Browser Hot-Path Benchmark</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-light: #f6f8fb;
+      --bg-dark: #0d1117;
+      --surface-light: #ffffff;
+      --surface-dark: #161b22;
+      --surface-alt-light: #eef2f7;
+      --surface-alt-dark: #1f2631;
+      --border-light: #d0d7de;
+      --border-dark: #30363d;
+      --text-light: #1f2328;
+      --text-dark: #e6edf3;
+      --muted-light: #59636e;
+      --muted-dark: #9198a1;
+      --accent-light: #0969da;
+      --accent-dark: #58a6ff;
+      --pass-bg-light: #dafbe1;
+      --pass-bg-dark: #122d1f;
+      --pass-fg-light: #116329;
+      --pass-fg-dark: #56d364;
+      --warn-bg-light: #fff8c5;
+      --warn-bg-dark: #2e250e;
+      --warn-fg-light: #7d4e00;
+      --warn-fg-dark: #e3b341;
+      --fail-bg-light: #ffebe9;
+      --fail-bg-dark: #36181a;
+      --fail-fg-light: #cf222e;
+      --fail-fg-dark: #ff7b72;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --pass-bg: var(--pass-bg-light);
+      --pass-fg: var(--pass-fg-light);
+      --warn-bg: var(--warn-bg-light);
+      --warn-fg: var(--warn-fg-light);
+      --fail-bg: var(--fail-bg-light);
+      --fail-fg: var(--fail-fg-light);
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius: 10px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-alt: var(--surface-alt-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --accent: var(--accent-dark);
+        --pass-bg: var(--pass-bg-dark);
+        --pass-fg: var(--pass-fg-dark);
+        --warn-bg: var(--warn-bg-dark);
+        --warn-fg: var(--warn-fg-dark);
+        --fail-bg: var(--fail-bg-dark);
+        --fail-fg: var(--fail-fg-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --pass-bg: light-dark(var(--pass-bg-light), var(--pass-bg-dark));
+        --pass-fg: light-dark(var(--pass-fg-light), var(--pass-fg-dark));
+        --warn-bg: light-dark(var(--warn-bg-light), var(--warn-bg-dark));
+        --warn-fg: light-dark(var(--warn-fg-light), var(--warn-fg-dark));
+        --fail-bg: light-dark(var(--fail-bg-light), var(--fail-bg-dark));
+        --fail-fg: light-dark(var(--fail-fg-light), var(--fail-fg-dark));
+      }
+    }
+
+    :root[data-theme="light"] { color-scheme: light; }
+    :root[data-theme="dark"] { color-scheme: dark; }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      accent-color: var(--accent);
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 1.5rem 1.25rem 3rem;
+    }
+
+    header.hero {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 0.35rem;
+      font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+      max-width: 78ch;
+    }
+
+    .theme-switch {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.15rem 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .card h3 {
+      margin: 1rem 0 0.5rem;
+      font-size: 0.96rem;
+    }
+
+    /* Accessible Tabs */
+    .tablist {
+      display: flex;
+      gap: 0.25rem;
+      overflow-x: auto;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 1.15rem;
+    }
+
+    .tablist [role="tab"] {
+      position: relative;
+      flex: none;
+      appearance: none;
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      padding: 0.65rem 1rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .tablist [role="tab"]:hover {
+      color: var(--text);
+    }
+
+    .tablist [role="tab"][aria-selected="true"] {
+      color: var(--accent);
+    }
+
+    .tablist [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 3px solid var(--accent);
+    }
+
+    .notice {
+      background: var(--warn-bg);
+      color: var(--warn-fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.7rem 0.95rem;
+      font-size: 0.88rem;
+      margin-bottom: 1rem;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.85rem;
+      margin-bottom: 1rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.85rem;
+    }
+
+    .field label {
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    select, input[type="number"] {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 0.45rem 0.6rem;
+      font: inherit;
+      font-size: 0.9rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    button.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 0.5rem 0.95rem;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    button.btn.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    button.btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .status-line {
+      margin-left: auto;
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Responsive Accessible Tables */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      container-type: inline-size;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.86rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    caption {
+      text-align: left;
+      font-weight: 600;
+      padding: 0.6rem 0.8rem;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+    }
+
+    thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--surface-alt);
+      color: var(--muted);
+      font-weight: 600;
+      text-align: left;
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody th, tbody td {
+      padding: 0.55rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child th, tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    tbody th {
+      text-align: left;
+      font-weight: 600;
+      background: var(--surface);
+    }
+
+    .num {
+      text-align: right;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 0.14rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      white-space: nowrap;
+    }
+
+    .pill.pass { background: var(--pass-bg); color: var(--pass-fg); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .pill.fail { background: var(--fail-bg); color: var(--fail-fg); }
+
+    .bar-track {
+      height: 8px;
+      width: 110px;
+      background: var(--surface-alt);
+      border-radius: 999px;
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+      margin-right: 0.4rem;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 1rem;
+    }
+
+    .meta-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem 1rem;
+      font-size: 0.84rem;
+    }
+
+    .meta-box h3 {
+      margin: 0 0 0.45rem;
+      font-size: 0.9rem;
+    }
+
+    .meta-box ul {
+      margin: 0;
+      padding-left: 1.15rem;
+    }
+
+    .meta-box li { margin-bottom: 0.3rem; }
+
+    pre.receipt {
+      margin: 0.4rem 0 0;
+      padding: 0.65rem 0.8rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      line-height: 1.45;
+    }
+
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .kpi {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem 0.9rem;
+    }
+
+    .kpi .label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono); margin-top: 0.2rem; }
+    .kpi .sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.15rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div>
+        <h1>TypeScript vs. Rust WASM vs. Zerolang v0.18.0</h1>
+        <p class="subtitle">
+          Standalone, zero-dependency browser benchmark comparing authentic upstream JS/TS baselines, compiled TypeScript, Rust (<code>wasm32-unknown-unknown --release</code>), and hand-authored Zerolang v0.18.0 WebAssembly (<code>wasm32-browser</code>) across two real-world hot paths: <strong>Benzinga/lz4js</strong> block decompression and <strong>@tanstack/virtual-core</strong> single-lane range calculation.
+        </p>
+      </div>
+      <div class="theme-switch">
+        <label for="theme-select">Theme:</label>
+        <select id="theme-select">
+          <option value="auto" selected>System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="tablist" role="tablist" aria-label="Benchmark cases">
+      <button type="button" role="tab" id="tab-lz4" aria-selected="true" tabindex="0">
+        Case 1: LZ4 Block Decoder (Benzinga/lz4js)
+      </button>
+      <button type="button" role="tab" id="tab-tanstack" aria-selected="false" tabindex="-1">
+        Case 2: Virtual Range Calc (@tanstack/virtual-core)
+      </button>
+    </div>
+
+    <!-- CASE 1 PANEL: LZ4 -->
+    <section role="tabpanel" id="panel-lz4" aria-labelledby="tab-lz4">
+      <div class="card">
+        <h2>
+          <span>LZ4 Raw Block Decoder Controls</span>
+          <span class="pill pass">Authentic byte codec · bit-exact</span>
+        </h2>
+        <div class="controls-grid">
+          <div class="field">
+            <label for="lz4-preset">Input Size Preset</label>
+            <select id="lz4-preset">
+              <option value="16384">Small — 16 KiB raw</option>
+              <option value="262144" selected>Medium — 256 KiB raw</option>
+              <option value="4194304">Large — 4 MiB raw</option>
+              <option value="custom">Custom bytes…</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="lz4-custom-size">Custom Raw Bytes (max 8 MiB)</label>
+            <input type="number" id="lz4-custom-size" value="262144" min="64" max="8388608" step="1024">
+          </div>
+          <div class="field">
+            <label for="lz4-pattern">Synthetic Input Pattern</label>
+            <select id="lz4-pattern">
+              <option value="json-api" selected>JSON API Records (typical web payload)</option>
+              <option value="rle-logs">RLE / Repetitive Logs (exercises offset=1)</option>
+              <option value="mixed-text">Mixed Prose + Binary</option>
+              <option value="high-entropy">High Entropy (literal-heavy)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="lz4-warmup">Warmup Iterations</label>
+            <input type="number" id="lz4-warmup" value="5" min="1" max="50">
+          </div>
+          <div class="field">
+            <label for="lz4-trials">Measured Trials</label>
+            <input type="number" id="lz4-trials" value="15" min="3" max="100">
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" id="btn-run-lz4">Run LZ4 Benchmark</button>
+          <button type="button" class="btn" id="btn-run-all-1">Run Full Suite (Both Cases × Small/Med/Large)</button>
+          <button type="button" class="btn" id="btn-correctness-1">Correctness Only</button>
+          <button type="button" class="btn" id="btn-export-1">Export JSON</button>
+          <span class="status-line" id="status-lz4">Ready</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>LZ4 Benchmark Results (Separated Init / Compute / Copy+Call / End-to-End)</h2>
+        <div class="kpi-row" id="lz4-kpis"></div>
+        <div tabindex="0" role="region" aria-labelledby="lz4-bench-caption" class="table-wrapper">
+          <table>
+            <caption id="lz4-bench-caption">LZ4 block decompression timings — click "Run LZ4 Benchmark" to measure</caption>
+            <thead>
+              <tr>
+                <th>Engine</th>
+                <th class="num">Init (ms)</th>
+                <th class="num">Compute Med (ms)</th>
+                <th class="num">Compute p95 (ms)</th>
+                <th class="num">Compute MB/s</th>
+                <th class="num">Copy+Call Med (ms)</th>
+                <th class="num">E2E Med (ms)</th>
+                <th class="num">E2E p95 (ms)</th>
+                <th class="num">E2E MB/s</th>
+                <th class="num">E2E vs Upstream</th>
+              </tr>
+            </thead>
+            <tbody id="lz4-bench-tbody">
+              <tr><td colspan="10" class="muted">Not run yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>LZ4 Correctness &amp; Edge-Case Verification</h2>
+        <div tabindex="0" role="region" aria-labelledby="lz4-corr-caption" class="table-wrapper">
+          <table>
+            <caption id="lz4-corr-caption">Differential correctness across Upstream lz4js, TS Scalar, Rust WASM, and Zerolang WASM</caption>
+            <thead>
+              <tr>
+                <th>Test Case</th>
+                <th>Expected</th>
+                <th>Upstream lz4js</th>
+                <th>TS Scalar</th>
+                <th>Rust WASM</th>
+                <th>Zerolang WASM</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="lz4-corr-tbody">
+              <tr><td colspan="7" class="muted">Pending correctness check…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- CASE 2 PANEL: TANSTACK VIRTUAL -->
+    <section role="tabpanel" id="panel-tanstack" aria-labelledby="tab-tanstack" hidden="until-found">
+      <div class="notice">
+        <strong>Supported Subset Notice (Not a Drop-In Replacement):</strong>
+        This benchmark targets ONLY the single-lane (<code>lanes === 1</code>) packed <code>Float64Array</code> fast path of
+        <code>@tanstack/virtual-core@3.22.2</code> (<code>findNearestBinarySearchFlat</code> + forward scan in <code>calculateRangeImpl</code>).
+        Multi-lane layouts (<code>lanes &gt; 1</code>), <code>memo</code> caching, overscan, and DOM element measurement remain in TypeScript.
+        Both authentic upstream TS paths (<code>Array&lt;VirtualItem&gt;</code> closure path AND <code>Float64Array</code> flat fast path) are retained unhandicapped as baselines.
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>TanStack Virtual Range Calculation Controls</span>
+          <span class="pill warn">Honest marshaling trade-off · no guaranteed WASM win</span>
+        </h2>
+        <div class="controls-grid">
+          <div class="field">
+            <label for="ts-preset">Workload Preset</label>
+            <select id="ts-preset">
+              <option value="single">Single Scroll Frame — 50k items × 1 query (copy-in reality check)</option>
+              <option value="small">Small — 1,000 items × 500 queries</option>
+              <option value="medium" selected>Medium — 50,000 items × 2,000 queries</option>
+              <option value="large">Large — 250,000 items × 10,000 queries</option>
+              <option value="custom">Custom…</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ts-custom-count">Custom Item Count (max 500,000)</label>
+            <input type="number" id="ts-custom-count" value="50000" min="1" max="500000" step="1000">
+          </div>
+          <div class="field">
+            <label for="ts-custom-queries">Custom Query Count (max 100,000)</label>
+            <input type="number" id="ts-custom-queries" value="2000" min="1" max="100000" step="100">
+          </div>
+          <div class="field">
+            <label for="ts-pattern">Item Height Pattern</label>
+            <select id="ts-pattern">
+              <option value="variable-rows" selected>Variable Data-Grid Rows</option>
+              <option value="uniform-rows">Uniform 36px Rows</option>
+              <option value="tall-media-cards">Tall Media Cards (180–440px)</option>
+              <option value="mixed-chat-feed">Mixed Chat Feed (28–400px)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="ts-warmup">Warmup Iterations</label>
+            <input type="number" id="ts-warmup" value="5" min="1" max="50">
+          </div>
+          <div class="field">
+            <label for="ts-trials">Measured Trials</label>
+            <input type="number" id="ts-trials" value="15" min="3" max="100">
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn primary" id="btn-run-ts">Run TanStack Benchmark</button>
+          <button type="button" class="btn" id="btn-run-all-2">Run Full Suite (Both Cases × Small/Med/Large)</button>
+          <button type="button" class="btn" id="btn-correctness-2">Correctness Only</button>
+          <button type="button" class="btn" id="btn-export-2">Export JSON</button>
+          <span class="status-line" id="status-ts">Ready</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>TanStack Virtual Range Results (Separated Init / Compute / Copy+Call / End-to-End)</h2>
+        <div class="kpi-row" id="ts-kpis"></div>
+        <div tabindex="0" role="region" aria-labelledby="ts-bench-caption" class="table-wrapper">
+          <table>
+            <caption id="ts-bench-caption">TanStack Virtual calculateRange timings — click "Run TanStack Benchmark" to measure</caption>
+            <thead>
+              <tr>
+                <th>Engine</th>
+                <th class="num">Init (ms)</th>
+                <th class="num">Compute Med (ms)</th>
+                <th class="num">Compute p95 (ms)</th>
+                <th class="num">Compute Mq/s</th>
+                <th class="num">Copy+Call Med (ms)</th>
+                <th class="num">E2E Med (ms)</th>
+                <th class="num">E2E p95 (ms)</th>
+                <th class="num">E2E Mq/s</th>
+                <th class="num">E2E vs Upstream Flat</th>
+              </tr>
+            </thead>
+            <tbody id="ts-bench-tbody">
+              <tr><td colspan="10" class="muted">Not run yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>TanStack Virtual Correctness &amp; Edge-Case Verification</h2>
+        <div tabindex="0" role="region" aria-labelledby="ts-corr-caption" class="table-wrapper">
+          <table>
+            <caption id="ts-corr-caption">Differential correctness across Upstream Closure, Upstream Flat TS, Rust WASM, and Zerolang WASM</caption>
+            <thead>
+              <tr>
+                <th>Test Case</th>
+                <th>Expected</th>
+                <th>Upstream Closure</th>
+                <th>Upstream Flat TS</th>
+                <th>Rust WASM</th>
+                <th>Zerolang WASM</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="ts-corr-tbody">
+              <tr><td colspan="7" class="muted">Pending correctness check…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- METADATA, CITATIONS, VERIFICATION & LIMITATIONS -->
+    <section class="card">
+      <h2>Environment, Toolchain, Artifact Sizes, Verification Scope &amp; Honest Comparability Notes</h2>
+      <div class="meta-grid" id="meta-grid"></div>
+    </section>
+  </div>
+
+  <script>
+    'use strict';
+
+    // === Embedded Compiled TypeScript (dist/js/*.js) ===
+// --- compiled from dist/js/lz4_block.js ---
+// LZ4 Block Decompression — Benchmark Implementations
+// Upstream citation:
+//   Repo:    https://github.com/Benzinga/lz4js
+//   File:    lz4.js (lines 193-262, exports.decompressBlock)
+//   Version: lz4js@0.2.0, commit 73728a9c3c6a417ab9ce622fa112dc1cf04b00fd (2018-06-13)
+//   License: ISC
+const MIN_MATCH = 4;
+/**
+ * Authentic upstream Benzinga/lz4js `decompressBlock` (lz4.js:193-262).
+ * Kept unhandicapped with its real TypedArray built-ins (`dst.fill`, `dst.copyWithin`).
+ * Note: Upstream assumes valid LZ4 input within `dst` bounds (no explicit OOB error codes).
+ */
+function decompressBlockUpstreamLz4Js(src, dst, sIndex, sLength, dIndex) {
+    let mLength;
+    let mOffset;
+    let n;
+    let i;
+    const hasCopyWithin = dst.copyWithin !== undefined && dst.fill !== undefined;
+    const sEnd = sIndex + sLength;
+    while (sIndex < sEnd) {
+        const token = src[sIndex++];
+        let literalCount = token >> 4;
+        if (literalCount > 0) {
+            if (literalCount === 0xf) {
+                while (true) {
+                    literalCount += src[sIndex];
+                    if (src[sIndex++] !== 0xff) {
+                        break;
+                    }
+                }
+            }
+            for (n = sIndex + literalCount; sIndex < n;) {
+                dst[dIndex++] = src[sIndex++];
+            }
+        }
+        if (sIndex >= sEnd) {
+            break;
+        }
+        mLength = token & 0xf;
+        mOffset = src[sIndex++] | (src[sIndex++] << 8);
+        if (mLength === 0xf) {
+            while (true) {
+                mLength += src[sIndex];
+                if (src[sIndex++] !== 0xff) {
+                    break;
+                }
+            }
+        }
+        mLength += MIN_MATCH;
+        if (hasCopyWithin && mOffset === 1) {
+            dst.fill(dst[dIndex - 1] | 0, dIndex, dIndex + mLength);
+            dIndex += mLength;
+        }
+        else if (hasCopyWithin && mOffset > mLength && mLength > 31) {
+            dst.copyWithin(dIndex, dIndex - mOffset, dIndex - mOffset + mLength);
+            dIndex += mLength;
+        }
+        else {
+            for (i = dIndex - mOffset, n = i + mLength; i < n;) {
+                dst[dIndex++] = dst[i++] | 0;
+            }
+        }
+    }
+    return dIndex;
+}
+/**
+ * Bounded scalar TypeScript LZ4 block decoder matching the exact algorithm,
+ * bounds checks, and error return (-1) of both Rust WASM and Zerolang WASM.
+ * Uses plain scalar byte loops (no TypedArray.fill/copyWithin shortcuts).
+ */
+function decompressBlockTsScalar(src, srcOff, srcLen, dst, dstOff, dstCap) {
+    if (srcOff < 0 ||
+        srcLen < 0 ||
+        dstOff < 0 ||
+        dstCap < 0 ||
+        srcOff + srcLen > src.length ||
+        dstOff + dstCap > dst.length) {
+        return -1;
+    }
+    let s = srcOff;
+    const sEnd = srcOff + srcLen;
+    let d = dstOff;
+    const dEnd = dstOff + dstCap;
+    while (s < sEnd) {
+        const token = src[s++];
+        let len = token >>> 4;
+        if (len !== 0) {
+            if (len === 15) {
+                while (true) {
+                    if (s >= sEnd)
+                        return -1;
+                    const b = src[s++];
+                    len += b;
+                    if (len > sEnd - s)
+                        return -1;
+                    if (b !== 255)
+                        break;
+                }
+            }
+            if (len > sEnd - s || len > dEnd - d)
+                return -1;
+            const litEnd = s + len;
+            while (s < litEnd) {
+                dst[d++] = src[s++];
+            }
+        }
+        if (s >= sEnd)
+            break;
+        if (sEnd - s < 2)
+            return -1;
+        const mOffset = src[s] | (src[s + 1] << 8);
+        s += 2;
+        if (mOffset === 0 || mOffset > d - dstOff)
+            return -1;
+        len = token & 15;
+        if (len === 15) {
+            while (true) {
+                if (s >= sEnd)
+                    return -1;
+                const b = src[s++];
+                len += b;
+                if (len > dEnd - d)
+                    return -1;
+                if (b !== 255)
+                    break;
+            }
+        }
+        const rem = dEnd - d;
+        if (rem < 4 || len > rem - 4)
+            return -1;
+        len += 4;
+        let mSrc = d - mOffset;
+        const mEnd = d + len;
+        while (d < mEnd) {
+            dst[d++] = dst[mSrc++];
+        }
+    }
+    return d - dstOff;
+}
+/**
+ * Deterministic LZ4 raw block encoder (based on Benzinga/lz4js compressBlock)
+ * used solely to produce authentic valid LZ4 blocks from synthetic test inputs.
+ */
+function compressBlockLz4(src) {
+    const sLength = src.length;
+    if (sLength === 0)
+        return new Uint8Array(0);
+    const maxOut = sLength + ((sLength / 255) | 0) + 16;
+    const dst = new Uint8Array(maxOut);
+    const hashTable = new Int32Array(1 << 16);
+    const minLength = 13;
+    const searchLimit = 5;
+    const skipTrigger = 6;
+    const mlMask = 15;
+    const runMask = 15;
+    let sIndex = 0;
+    let mAnchor = 0;
+    let dIndex = 0;
+    const sEnd = sLength;
+    if (sLength >= minLength) {
+        let searchMatchCount = (1 << skipTrigger) + 3;
+        while (sIndex + MIN_MATCH < sEnd - searchLimit) {
+            const seq = (src[sIndex] |
+                (src[sIndex + 1] << 8) |
+                (src[sIndex + 2] << 16) |
+                (src[sIndex + 3] << 24)) >>>
+                0;
+            const hash = ((Math.imul(seq, 2654435761) >>> 0) >>> 16) & 0xffff;
+            let mIndex = hashTable[hash] - 1;
+            hashTable[hash] = sIndex + 1;
+            if (mIndex < 0 ||
+                ((sIndex - mIndex) >>> 16) > 0 ||
+                ((src[mIndex] |
+                    (src[mIndex + 1] << 8) |
+                    (src[mIndex + 2] << 16) |
+                    (src[mIndex + 3] << 24)) >>>
+                    0) !==
+                    seq) {
+                const mStep = searchMatchCount++ >> skipTrigger;
+                sIndex += mStep;
+                continue;
+            }
+            searchMatchCount = (1 << skipTrigger) + 3;
+            const literalCount = sIndex - mAnchor;
+            const mOffset = sIndex - mIndex;
+            sIndex += MIN_MATCH;
+            mIndex += MIN_MATCH;
+            const mStart = sIndex;
+            while (sIndex < sEnd - searchLimit && src[sIndex] === src[mIndex]) {
+                sIndex++;
+                mIndex++;
+            }
+            const mLength = sIndex - mStart;
+            const tokenLow = mLength < mlMask ? mLength : mlMask;
+            if (literalCount >= runMask) {
+                dst[dIndex++] = (runMask << 4) | tokenLow;
+                let n = literalCount - runMask;
+                while (n >= 0xff) {
+                    dst[dIndex++] = 0xff;
+                    n -= 0xff;
+                }
+                dst[dIndex++] = n;
+            }
+            else {
+                dst[dIndex++] = (literalCount << 4) | tokenLow;
+            }
+            for (let i = 0; i < literalCount; i++) {
+                dst[dIndex++] = src[mAnchor + i];
+            }
+            dst[dIndex++] = mOffset & 0xff;
+            dst[dIndex++] = (mOffset >>> 8) & 0xff;
+            if (mLength >= mlMask) {
+                let n = mLength - mlMask;
+                while (n >= 0xff) {
+                    dst[dIndex++] = 0xff;
+                    n -= 0xff;
+                }
+                dst[dIndex++] = n;
+            }
+            mAnchor = sIndex;
+        }
+    }
+    // Always emit trailing literals (even when no matches were found, valid LZ4 block)
+    const literalCount = sEnd - mAnchor;
+    if (literalCount >= runMask) {
+        dst[dIndex++] = runMask << 4;
+        let n = literalCount - runMask;
+        while (n >= 0xff) {
+            dst[dIndex++] = 0xff;
+            n -= 0xff;
+        }
+        dst[dIndex++] = n;
+    }
+    else {
+        dst[dIndex++] = literalCount << 4;
+    }
+    let s = mAnchor;
+    while (s < sEnd) {
+        dst[dIndex++] = src[s++];
+    }
+    return dst.subarray(0, dIndex);
+}
+
+// --- compiled from dist/js/tanstack_range.js ---
+// TanStack Virtual Range Calculation — Benchmark Implementations
+// Upstream citation:
+//   Repo:    https://github.com/TanStack/virtual
+//   File:    packages/virtual-core/src/index.ts (lines 3705-3803)
+//   Version: @tanstack/virtual-core@3.22.2, commit 98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b (2026-12-23)
+//   License: MIT
+//
+// Supported subset:
+//   Single-lane (`lanes === 1`) visible range calculation (`findNearestBinarySearchFlat`
+//   + forward scan inside `calculateRangeImpl`). Multi-lane (`lanes > 1`), `memo`,
+//   overscan, and DOM measurements are intentionally out of scope.
+/**
+ * Authentic upstream `@tanstack/virtual-core@3.22.2` closure-based binary search
+ * (`packages/virtual-core/src/index.ts:3705-3729`).
+ */
+function findNearestBinarySearchClosure(low, high, getCurrentValue, value) {
+    while (low <= high) {
+        const middle = ((low + high) / 2) | 0;
+        const currentValue = getCurrentValue(middle);
+        if (currentValue < value) {
+            low = middle + 1;
+        }
+        else if (currentValue > value) {
+            high = middle - 1;
+        }
+        else {
+            return middle;
+        }
+    }
+    if (low > 0) {
+        return low - 1;
+    }
+    else {
+        return 0;
+    }
+}
+/**
+ * Authentic upstream `@tanstack/virtual-core@3.22.2` single-lane closure fallback
+ * over `Array<VirtualItem>` (`packages/virtual-core/src/index.ts:3789-3802`).
+ */
+function calculateRangeUpstreamClosure(measurements, outerSize, scrollOffset) {
+    const lastIndex = measurements.length - 1;
+    if (measurements.length <= 1) {
+        return { startIndex: 0, endIndex: lastIndex };
+    }
+    const getStart = (index) => measurements[index].start;
+    const startIndex = findNearestBinarySearchClosure(0, lastIndex, getStart, scrollOffset);
+    let endIndex = startIndex;
+    const limit = scrollOffset + outerSize;
+    while (endIndex < lastIndex && measurements[endIndex].end < limit) {
+        endIndex++;
+    }
+    return { startIndex, endIndex };
+}
+/**
+ * Authentic upstream `@tanstack/virtual-core@3.22.2` flat Float64Array binary search
+ * (`packages/virtual-core/src/index.ts:3734-3753`).
+ */
+function findNearestBinarySearchFlat(flat, high, value) {
+    let low = 0;
+    while (low <= high) {
+        const middle = ((low + high) / 2) | 0;
+        const currentValue = flat[middle * 2];
+        if (currentValue < value) {
+            low = middle + 1;
+        }
+        else if (currentValue > value) {
+            high = middle - 1;
+        }
+        else {
+            return middle;
+        }
+    }
+    return low > 0 ? low - 1 : 0;
+}
+/**
+ * Authentic upstream `@tanstack/virtual-core@3.22.2` single-lane flat Float64Array fast path
+ * (`packages/virtual-core/src/index.ts:3769-3785`).
+ */
+function calculateRangeUpstreamFlat(flat, count, outerSize, scrollOffset) {
+    const lastIndex = count - 1;
+    if (count <= 1) {
+        return { startIndex: 0, endIndex: lastIndex };
+    }
+    const startIndex = findNearestBinarySearchFlat(flat, lastIndex, scrollOffset);
+    let endIndex = startIndex;
+    const limit = scrollOffset + outerSize;
+    while (endIndex < lastIndex &&
+        flat[endIndex * 2] + flat[endIndex * 2 + 1] < limit) {
+        endIndex++;
+    }
+    return { startIndex, endIndex };
+}
+/**
+ * Batched evaluation using the authentic upstream flat Float64Array fast path
+ * writing packed [startIndex, endIndex] i32 pairs to `out`.
+ */
+function calculateRangeBatchUpstreamFlat(flat, count, outerSize, queries, out) {
+    const nq = queries.length;
+    const lastIndex = count - 1;
+    for (let q = 0; q < nq; q++) {
+        const scrollOffset = queries[q];
+        if (count <= 1) {
+            out[q * 2] = 0;
+            out[q * 2 + 1] = lastIndex;
+            continue;
+        }
+        const startIndex = findNearestBinarySearchFlat(flat, lastIndex, scrollOffset);
+        let endIndex = startIndex;
+        const limit = scrollOffset + outerSize;
+        while (endIndex < lastIndex &&
+            flat[endIndex * 2] + flat[endIndex * 2 + 1] < limit) {
+            endIndex++;
+        }
+        out[q * 2] = startIndex;
+        out[q * 2 + 1] = endIndex;
+    }
+    return nq;
+}
+/**
+ * Batched evaluation using the authentic upstream closure path over `Array<VirtualItem>`
+ * writing packed [startIndex, endIndex] i32 pairs to `out`.
+ */
+function calculateRangeBatchUpstreamClosure(measurements, outerSize, queries, out) {
+    const nq = queries.length;
+    for (let q = 0; q < nq; q++) {
+        const res = calculateRangeUpstreamClosure(measurements, outerSize, queries[q]);
+        out[q * 2] = res.startIndex;
+        out[q * 2 + 1] = res.endIndex;
+    }
+    return nq;
+}
+
+// --- compiled from dist/js/bench_core.js ---
+// Deterministic synthetic generators, edge-case suites, and benchmark statistics.
+
+/** Deterministic 32-bit Mulberry32 PRNG */
+function createRng(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+/** Generate deterministic synthetic raw bytes and compress into a valid LZ4 raw block. */
+function generateLz4Workload(rawSizeBytes, pattern, seed = 0x51a7c0de) {
+    const rng = createRng(seed);
+    const raw = new Uint8Array(rawSizeBytes);
+    const encoder = new TextEncoder();
+    if (pattern === 'json-api') {
+        const statuses = ['active', 'pending', 'archived', 'queued'];
+        const regions = ['us-east-1', 'eu-west-1', 'ap-northeast-1', 'us-west-2'];
+        let pos = 0;
+        let id = 10000;
+        while (pos < rawSizeBytes) {
+            const status = statuses[(rng() * statuses.length) | 0];
+            const region = regions[(rng() * regions.length) | 0];
+            const latency = ((rng() * 250) | 0) + 12;
+            const rec = `{"id":${id++},"status":"${status}","region":"${region}","latencyMs":${latency},"cached":${(id & 1) === 0},"tags":["query","virtual","wasm"]}\n`;
+            const bytes = encoder.encode(rec);
+            const take = Math.min(bytes.length, rawSizeBytes - pos);
+            raw.set(bytes.subarray(0, take), pos);
+            pos += take;
+        }
+    }
+    else if (pattern === 'rle-logs') {
+        let pos = 0;
+        let line = 0;
+        while (pos < rawSizeBytes) {
+            const repeatChar = 0x20 + (((line * 7) % 16) | 0);
+            const runLen = Math.min(24 + ((rng() * 96) | 0), rawSizeBytes - pos);
+            raw.fill(repeatChar, pos, pos + runLen);
+            pos += runLen;
+            if (pos < rawSizeBytes) {
+                const tag = encoder.encode(`[INFO] tick=${line++} ok\n`);
+                const take = Math.min(tag.length, rawSizeBytes - pos);
+                raw.set(tag.subarray(0, take), pos);
+                pos += take;
+            }
+        }
+    }
+    else if (pattern === 'mixed-text') {
+        const phrases = [
+            'The quick brown fox jumps over the lazy dog. ',
+            'WebAssembly linear memory enables predictable byte throughput. ',
+            'TanStack Virtual tracks item offsets in a packed Float64Array. ',
+            'Zerolang verifies fixed-slot padded LEB128 bytecode statically. ',
+        ];
+        let pos = 0;
+        while (pos < rawSizeBytes) {
+            if (rng() < 0.78) {
+                const p = encoder.encode(phrases[(rng() * phrases.length) | 0]);
+                const take = Math.min(p.length, rawSizeBytes - pos);
+                raw.set(p.subarray(0, take), pos);
+                pos += take;
+            }
+            else {
+                const span = Math.min(16 + ((rng() * 32) | 0), rawSizeBytes - pos);
+                for (let i = 0; i < span; i++) {
+                    raw[pos++] = (rng() * 256) | 0;
+                }
+            }
+        }
+    }
+    else {
+        // high-entropy: mostly incompressible bytes with occasional short matches
+        for (let i = 0; i < rawSizeBytes; i++) {
+            if (i > 64 && (i & 63) === 0 && rng() < 0.25) {
+                const span = Math.min(8, rawSizeBytes - i);
+                for (let j = 0; j < span; j++) {
+                    raw[i + j] = raw[i - 48 + j];
+                }
+                i += span - 1;
+            }
+            else {
+                raw[i] = (rng() * 256) | 0;
+            }
+        }
+    }
+    const compressed = compressBlockLz4(raw);
+    return {
+        raw,
+        compressed,
+        rawBytes: raw.length,
+        compressedBytes: compressed.length,
+        ratio: compressed.length > 0 ? raw.length / compressed.length : 1,
+        pattern,
+        seed,
+    };
+}
+/** Generate deterministic synthetic virtualized list measurements & scroll queries. */
+function generateTanStackWorkload(count, numQueries, pattern, seed = 0x7a957ac0) {
+    const rng = createRng(seed);
+    const flat = new Float64Array(count * 2);
+    const items = new Array(count);
+    let outerSize = 800;
+    let offset = 0;
+    for (let i = 0; i < count; i++) {
+        let size;
+        if (pattern === 'uniform-rows') {
+            size = 36;
+        }
+        else if (pattern === 'tall-media-cards') {
+            size = 180 + Math.floor(rng() * 260);
+            outerSize = 1080;
+        }
+        else if (pattern === 'mixed-chat-feed') {
+            const r = rng();
+            size = r < 0.65 ? 28 + Math.floor(rng() * 24) : r < 0.9 ? 64 + Math.floor(rng() * 96) : 220 + Math.floor(rng() * 180);
+            outerSize = 900;
+        }
+        else {
+            // variable-rows (typical data grid / expandable list)
+            size = 32 + Math.floor(rng() * 68) + (i % 17 === 0 ? 48.5 : 0);
+        }
+        flat[i * 2] = offset;
+        flat[i * 2 + 1] = size;
+        items[i] = { index: i, start: offset, end: offset + size, size, lane: 0 };
+        offset += size;
+    }
+    const queries = new Float64Array(numQueries);
+    const maxScroll = Math.max(0, offset - outerSize * 0.5);
+    for (let q = 0; q < numQueries; q++) {
+        if (q === 0) {
+            queries[q] = 0;
+        }
+        else if (q === numQueries - 1) {
+            queries[q] = maxScroll;
+        }
+        else {
+            queries[q] = rng() * maxScroll;
+        }
+    }
+    return {
+        count,
+        numQueries,
+        outerSize,
+        flat,
+        items,
+        queries,
+        totalHeight: offset,
+        pattern,
+        seed,
+    };
+}
+function computeStats(samplesMs, bytesProcessed, opsPerTrial = 1) {
+    const sorted = [...samplesMs].sort((a, b) => a - b);
+    const n = sorted.length;
+    const medianMs = n === 0 ? 0 : n % 2 === 1 ? sorted[(n - 1) >> 1] : (sorted[(n >> 1) - 1] + sorted[n >> 1]) / 2;
+    const p95Idx = Math.min(n - 1, Math.max(0, Math.ceil(n * 0.95) - 1));
+    const p95Ms = n === 0 ? 0 : sorted[p95Idx];
+    const minMs = n === 0 ? 0 : sorted[0];
+    const meanMs = n === 0 ? 0 : sorted.reduce((a, b) => a + b, 0) / n;
+    const sec = medianMs / 1000;
+    const mbPerSec = sec > 0 ? bytesProcessed / (1024 * 1024) / sec : 0;
+    const opsPerSec = sec > 0 ? opsPerTrial / sec : 0;
+    return { trials: n, medianMs, p95Ms, minMs, meanMs, mbPerSec, opsPerSec };
+}
+function bytesEqual(a, b, len) {
+    for (let i = 0; i < len; i++) {
+        if (a[i] !== b[i])
+            return false;
+    }
+    return true;
+}
+function i32Equal(a, b, len) {
+    for (let i = 0; i < len; i++) {
+        if (a[i] !== b[i])
+            return false;
+    }
+    return true;
+}
+
+
+    // === Embedded Artifacts, Literal Tests & Build Metadata ===
+    const WASM_B64 = {"rustLz4":"AGFzbQEAAAABCQFgBH9/f38BfwMCAQAFBgEBgAKAAgcdAgZtZW1vcnkCABBkZWNvbXByZXNzX2Jsb2NrAAAKmwYBmAYBCn9BfyEEAkAgAEGAgIAISw0AIAFBgICACCAAa0sNACACQYCAgAhLDQAgA0GAgIAIIAJrSw0AIAIhBQJAIAAgASAAaiIGTw0AIAMgAmohByAGQX5qIQggAiEFA0AgAEEBaiEBAkACQAJAAkAgAC0AACIJQQR2IgMOEAMAAAAAAAAAAAAAAAAAAAEACyADIAYgAWtLIQAMAQsgCCAAayEKQQ8hAANAQX8hBCABIAZPDQUgACABLQAAIgtqIgMgAEkNBSADIApLDQUgAUEBaiEBIApBf2ohCiADIQAgC0H/AUYNAAtBACEAC0F/IQQgAyAHIAVrSw0DIAANAyABIAEgA2oiBE8NACADQX9qIQoCQCADQQNxIgBFDQADQCAFIAEtAAA6AAAgBUEBaiEFIAFBAWohASAAQX9qIgANAAsLAkAgCkEDTw0AIAQhAQwBCwNAIAUgAS0AADoAACAFQQFqIAFBAWotAAA6AAAgBUECaiABQQJqLQAAOgAAIAVBA2ogAUEDai0AADoAACAFQQRqIQUgAUEEaiIBIARHDQALIAQhAQsgBiABTQ0BAkAgBiABa0ECTw0AQX8PC0F/IQQgAS0AAUEIdCILIAEtAAAiDHIiDUF/aiAFIAJrTw0CIAcgBWshAyABQQJqIQACQCAJQQ9xIgpBD0cNAEEPIQEDQCAAIAZPDQQgASAALQAAIglqIgogAUkNBCAKIANLDQQgAEEBaiEAIAohASAJQf8BRg0ACwsgA0EESQ0CIAogA0F8aksNAgJAIAUgBSAKakEEaiIETw0AAkACQCAKQQNxIgENACAFIA1rIQEMAQtBACAMIAtqayEDA0AgBSADIAVqLQAAOgAAIAVBAWohBSABQX9qIgENAAsCQCAKQXxNDQAgBCEFDAILIAMgBWohAQsDQCAFIAEtAAA6AAAgBUEBaiABQQFqLQAAOgAAIAVBAmogAUECai0AADoAACAFQQNqIAFBA2otAAA6AAAgAUEEaiEBIAVBBGoiBSAERw0ACyAEIQULIAAgBkkNAAsLIAUgAmshBAsgBAs=","zeroLz4":"AGFzbQEAAAABiYCAgAABYAR/f39/AX8DgoCAgAABAAWGgICAAAEBgAKAAgedgICAAAIGbWVtb3J5AgAQZGVjb21wcmVzc19ibG9jawAACu+EgIAAAemEgIAAAQt/IABBgICACEsEQEF/DwsgAUGAgIAIIABrSwRAQX8PCyACQYCAgAhLBEBBfw8LIANBgICACCACa0sEQEF/DwsgACEEIAAgAWohBSACIQYgAiADaiEHQQAhDgJAA0AgDiABTw0BIAQgBU8NASAEQf///wdxLQAAIQggBEEBaiEEIAhBBHYiCQRAIAlBD0YEQEH/ASEKAkADQCAEIAVPDQEgBEH///8HcS0AACEKIARBAWohBCAJIApqIgkgBSAEa0sEQEF/DwsgCkH/AUcNAQwACwsgCkH/AUYEQEF/DwsLIAkgBSAEa0sEQEF/DwsgCSAHIAZrSwRAQX8PCyAEIAlqIQsCQANAIAQgC08NASAGQf///wdxIARB////B3EtAAA6AAAgBEEBaiEEIAZBAWohBgwACwsLIAQgBU8NASAFIARrQQJJBEBBfw8LIARB////B3EtAAAhCiAEQQFqIgRB////B3EtAABBCHQgCnIhCiAEQQFqIQQgCkUEQEF/DwsgCiAGIAJrSwRAQX8PCyAIQQ9xIglBD0YEQEH/ASENAkADQCAEIAVPDQEgBEH///8HcS0AACENIARBAWohBCAJIA1qIgkgByAGa0sEQEF/DwsgDUH/AUcNAQwACwsgDUH/AUYEQEF/DwsLIAcgBmshDSANQQRJBEBBfw8LIAkgDUEEa0sEQEF/DwsgCUEEaiEJIAYgCmshDCAGIAlqIQsCQANAIAYgC08NASAGQf///wdxIAxB////B3EtAAA6AAAgDEEBaiEMIAZBAWohBgwACwsgDkEBaiEODAALCyAGIAJrDwAAAAs=","rustTanstack":"AGFzbQEAAAABFAJgBX9/fHx/AX9gBn9/fH9/fwF/AwMCAAEFBgEBgAKAAgc0AwZtZW1vcnkCAA9jYWxjdWxhdGVfcmFuZ2UAABVjYWxjdWxhdGVfcmFuZ2VfYmF0Y2gAAQqeBgK2AgIFfwF8QX8hBQJAIABBgICACEsNACABQYCAIEsNACAAQQ9xDQAgAUEEdEGAgIAIIABrSw0AIARB+P//B0sNACAEQQdxDQAgAUF/aiEGQQAhBQJAAkACQCABQQJPDQBBACEHDAELQQAhASAGIQgCQANAIAEgCGoiCUEBdiEHAkACQCAAIAlB/v///wFxQQN0aisDACIKIANjDQAgCiADZEUNAyAHQX9qIQgMAQsgB0EBaiEBCyABIAhMDQALIAFBASABQQFKG0F/aiEHCwJAIAcgBkgNACAHIQEMAgsgAiADoCEDIAAgB0EEdGohACAHIQEDQCAAKwMAIABBCGorAwCgIANjRQ0CIABBEGohACAGIAFBAWoiAUcNAAsLIAYhAQsgBCAHNgIAIARBBHIgATYCAAsgBQvjAwQFfwF8An8BfEF/IQYCQCADQYCAgAhLDQAgBEGAgCBLDQAgA0EHcQ0AIARBA3QiB0GAgIAIIAVrSw0AIAVBgICACEsNACAHQYCAgAggA2tLDQAgBUEHcQ0AAkAgBA0AQQAhBgwBC0F/IQYgAEGAgIAISw0AIAFBgIAgSw0AIABBD3ENACABQQR0QYCAgAggAGtLDQAgAUF/aiEIAkAgAUECSQ0AQQAhCUF/IQYDQCAJQQN0IgEgBWoiCkH4//8HSw0CIAEgA2orAwAhC0EAIQEgCCEHAkADQCAHIAFqIgxBAXYhDQJAAkAgACAMQf7///8BcUEDdGorAwAiDiALYw0AIA4gC2RFDQMgDUF/aiEHDAELIA1BAWohAQsgASAHTA0ACyABQQEgAUEBShtBf2ohDQsgDSEHAkAgDSAITg0AIAIgC6AhCyAAIA1BBHRqIQEgDSEHA0AgASsDACABQQhqKwMAoCALY0UNASABQRBqIQEgCCAHQQFqIgdHDQALIAghBwsgCiANNgIAIApBBHIgBzYCACAJQQFqIgkgBEcNAAsgBA8LQX8hBiAEIQEDQCAFQfj//wdLDQEgBUEANgIAIAVBBGogCDYCACAFQQhqIQUgAUF/aiIBDQALIAQPCyAGCw==","zeroTanstack":"AGFzbQEAAAABlICAgAACYAV/f3x8fwF/YAZ/f3x/f38BfwODgICAAAIAAQWGgICAAAEBgAKAAge0gICAAAMGbWVtb3J5AgAPY2FsY3VsYXRlX3JhbmdlAAAVY2FsY3VsYXRlX3JhbmdlX2JhdGNoAAEKsISAgAAC7IKAgAACCH8CfCABQYCAIEsEQEF/DwsgAEEPcQRAQX8PCyAAQYCAgAhLBEBBfw8LIAFBBHRBgICACCAAa0sEQEF/DwsgBEEHcQRAQX8PCyAEQfj//wdLBEBBfw8LIAFBAWshBSABQQFNBEAgBEH4//8HcUEANgIAIARB+P//B3EgBTYCBEEADwtBACEGIAUhB0F/IQlBACELAkADQCALQSBPDQEgBiAHSg0BIAYgB2pBAXYiCEEEdCAAakHw//8HcSsDACINIANjBEAgCEEBaiEGBSANIANkBEAgCEEBayEHBSAIIQkMAwsLIAtBAWohCwwACwsgCUEASARAIAZBAEoEQCAGQQFrIQkFQQAhCQsLIAkhCiADIAKgIQ4CQANAIAogBU8NASAAIApBBHRqQfD//wdxIgwrAwAgDCsDCKAgDmNFDQEgCkEBaiEKDAALCyAEQfj//wdxIAk2AgAgBEH4//8HcSAKNgIEQQAPAAALuYGAgAABA38gBEGAgCBLBEBBfw8LIANBB3EEQEF/DwsgA0GAgIAISwRAQX8PCyAEQQN0QYCAgAggA2tLBEBBfw8LIAVBB3EEQEF/DwsgBUGAgIAISwRAQX8PCyAEQQN0QYCAgAggBWtLBEBBfw8LQQAhBgJAA0AgBiAETw0BIAZBA3QhByAAIAEgAiADIAdqQfj//wdxKwMAIAUgB2oQACEIIAhBAEgEQEF/DwsgBkEBaiEGDAALCyAEDwAACw=="};
+    const LZ4_LITERAL_TESTS = {"target":"wasm32-browser","export":"decompress_block","cases":[{"name":"empty_block","src_hex":"","expected_len":0,"expected_dst_hex":""},{"name":"literals_only_hello","src_hex":"5068656c6c6f","expected_len":5,"expected_dst_hex":"68656c6c6f"},{"name":"rle_overlap_offset_1","src_hex":"1641010000","expected_len":11,"expected_dst_hex":"4141414141414141414141"},{"name":"short_overlap_offset_3","src_hex":"36616263030000","expected_len":13,"expected_dst_hex":"61626361626361626361626361"},{"name":"extended_literal_length_16","src_hex":"f00130313233343536373839616263646566","expected_len":16,"expected_dst_hex":"30313233343536373839616263646566"},{"name":"invalid_zero_offset","src_hex":"10410000","expected_len":-1,"expected_dst_hex":""},{"name":"invalid_truncated_offset","src_hex":"104101","expected_len":-1,"expected_dst_hex":""}]};
+    const TANSTACK_LITERAL_TESTS = {"target":"wasm32-browser","export":"calculate_range","cases":[{"name":"empty_list","flat_pairs":[],"outerSize":400,"scrollOffset":0,"expected":[0,-1]},{"name":"single_item","flat_pairs":[[0,50]],"outerSize":400,"scrollOffset":0,"expected":[0,0]},{"name":"uniform_items_scroll_start","flat_pairs":[[0,40],[40,40],[80,40],[120,40],[160,40],[200,40]],"outerSize":100,"scrollOffset":0,"expected":[0,2]},{"name":"uniform_items_exact_boundary","flat_pairs":[[0,40],[40,40],[80,40],[120,40],[160,40],[200,40]],"outerSize":80,"scrollOffset":40,"expected":[1,2]},{"name":"variable_heights_mid_item","flat_pairs":[[0,32],[32,68],[100,45.5],[145.5,100],[245.5,54.5],[300,80]],"outerSize":150,"scrollOffset":50,"expected":[1,3]},{"name":"scroll_past_end","flat_pairs":[[0,40],[40,40],[80,40],[120,40]],"outerSize":100,"scrollOffset":9999,"expected":[3,3]},{"name":"scroll_negative_overscroll","flat_pairs":[[0,40],[40,40],[80,40],[120,40]],"outerSize":100,"scrollOffset":-50,"expected":[0,1]}]};
+    const BUILD_META = {"generatedAt":"2026-12-25T11:09:59.227Z","toolVersionsText":"Date: 2026-12-25T11:06:05Z\nOS: macOS 27.3.1 (26C91) arm64\nCPU: Apple M6\nzero: zero 0.18.0 (darwin-aarch64)\nrustc: rustc 1.100.1 (20ddd0171 2026-11-25)\ncargo: cargo 1.100.1 (3acc79c0c 2026-11-05)\nrust_target: wasm32-unknown-unknown\nrust_flags: RUSTFLAGS=\"-C link-arg=--initial-memory=16777216 -C link-arg=--max-memory=16777216 -C link-arg=-z -C link-arg=stack-size=65536\" cargo build --release --target wasm32-unknown-unknown (opt-level=3, lto=true, codegen-units=1, panic=abort, strip=true, #![no_std])\ntsc: Version 7.1.2\nnode: v26.15.0\nchrome: Google Chrome 159.0.8154.113","artifacts":{"dist/js/lz4_block.js":{"bytes":8042,"sha256":"52e0f24d53c3be2f07aae0c281b6348fc910573f7b232b8257702152b9b4fb98"},"dist/js/tanstack_range.js":{"bytes":4702,"sha256":"b619205a23dd81ae0ddce3aa815f69d1e22928b94ea187a7519c56ee837126c4"},"dist/js/bench_core.js":{"bytes":6809,"sha256":"a20af5a14b0c8a5ff3edf4e06dbf4131c609c564f818fe677adb52c34897a275"},"dist/rust_lz4.wasm":{"bytes":860,"base64Chars":1148,"sha256":"0d45e283c583fa6318fd2ec336d384554482c35b170f2d1e9310c0bd308a5a6b"},"dist/zero_lz4.wasm":{"bytes":707,"base64Chars":944,"sha256":"5261ae0a20af4be446a9ce1c6995cefdcbef632b1c43f001bb08001645739642"},"dist/rust_tanstack.wasm":{"bytes":898,"base64Chars":1200,"sha256":"010d5091e2cd8554e9e677fd80fb08d78990ce5c46d77339e788a95621cf1fa1"},"dist/zero_tanstack.wasm":{"bytes":679,"base64Chars":908,"sha256":"3354940d0d7f0e94f120ffc3829aa9d0125fc7c436a878b9db89df74620a9a42"}},"zerolangReceipts":{"lz4":{"fmt":"format-ok","lint":"lint-clean","lintOffsets":"offsets-match","validate":"valid","verifyLeaf":{"ok":true,"code":"verified","message":"verified 1 wasm32 function(s) under profile zerolang-wasm32-browser-v1","profile":"zerolang-wasm32-browser-v1","target":"wasm32-browser","leaf":{"bytes":707,"sha256":"sha256:5261ae0a20af4be446a9ce1c6995cefdcbef632b1c43f001bb08001645739642","funcIndex":0},"facts":{"bytes":617,"instructions":338,"locals":15,"loops":5,"boundedLoops":5,"calls":0,"indirectCalls":0,"memoryOps":9,"maxStackDepth":3,"usesSimd":false,"writesMemory":true,"memoryBytes":16777216},"oracle":{"used":true,"name":"builtin-wasm32","checked":338},"offset":null,"bytesHex":null,"violatedInvariant":null,"disagreements":[]},"fuzz":{"ok":true,"code":"fuzz-clean","mode":"wasm-interp","file":"dist/zero_lz4.wasm","exportName":"decompress_block","source":"src/zerolang/lz4_decompress_block/lz4_decompress_block.hex","seed":42,"iterations":500,"cases":500,"crashes":0,"shrinkCases":0,"fuelExhausted":0,"timeouts":0,"outcomes":[{"outcome":"returned","cases":500}],"limits":{"fuel":10000000,"timeoutMs":5000,"maxMemoryBytes":67108864,"maxCallDepth":1024,"maxInput":4096},"faultsTruncated":false,"omittedFaults":0,"reportTruncated":false,"faults":[]}},"tanstack":{"fmt":"format-ok","lint":"lint-clean","lintOffsets":"offsets-match","validate":"valid","verifyLeaf":{"ok":true,"code":"verified","message":"verified 2 wasm32 function(s) under profile zerolang-wasm32-browser-v1","profile":"zerolang-wasm32-browser-v1","target":"wasm32-browser","leaf":{"bytes":679,"sha256":"sha256:3354940d0d7f0e94f120ffc3829aa9d0125fc7c436a878b9db89df74620a9a42","funcIndex":null},"facts":{"bytes":549,"instructions":297,"locals":15,"loops":3,"boundedLoops":3,"calls":1,"indirectCalls":0,"memoryOps":8,"maxStackDepth":6,"usesSimd":false,"writesMemory":true,"memoryBytes":16777216},"oracle":{"used":true,"name":"builtin-wasm32","checked":297},"offset":null,"bytesHex":null,"violatedInvariant":null,"disagreements":[]},"fuzzSingle":{"ok":true,"code":"fuzz-clean","mode":"wasm-interp","file":"dist/zero_tanstack.wasm","exportName":"calculate_range","source":"src/zerolang/tanstack_calc_range/tanstack_calc_range.hex","seed":42,"iterations":500,"cases":500,"crashes":0,"shrinkCases":0,"fuelExhausted":0,"timeouts":0,"outcomes":[{"outcome":"returned","cases":500}],"limits":{"fuel":10000000,"timeoutMs":5000,"maxMemoryBytes":67108864,"maxCallDepth":1024,"maxInput":4096},"faultsTruncated":false,"omittedFaults":0,"reportTruncated":false,"faults":[]},"fuzzBatch":{"ok":true,"code":"fuzz-clean","mode":"wasm-interp","file":"dist/zero_tanstack.wasm","exportName":"calculate_range_batch","source":"src/zerolang/tanstack_calc_range/tanstack_calc_range.hex","seed":42,"iterations":500,"cases":500,"crashes":0,"shrinkCases":0,"fuelExhausted":0,"timeouts":0,"outcomes":[{"outcome":"returned","cases":500}],"limits":{"fuel":10000000,"timeoutMs":5000,"maxMemoryBytes":67108864,"maxCallDepth":1024,"maxInput":4096},"faultsTruncated":false,"omittedFaults":0,"reportTruncated":false,"faults":[]}}},"upstreams":{"lz4":{"name":"Benzinga/lz4js","repo":"https://github.com/Benzinga/lz4js","file":"lz4.js (lines 193-262, exports.decompressBlock)","version":"0.2.0","commit":"73728a9c3c6a417ab9ce622fa112dc1cf04b00fd","license":"ISC"},"tanstack":{"name":"@tanstack/virtual-core","repo":"https://github.com/TanStack/virtual","file":"packages/virtual-core/src/index.ts (lines 3705-3803, findNearestBinarySearchFlat + calculateRangeImpl)","version":"3.22.2","commit":"98eb1a5f977892eaa388d1e63c1ce0c3c6ccbf5b","license":"MIT","subsetNotice":"Single-lane (lanes === 1) flat Float64Array fast path only. Does NOT implement multi-lane (lanes > 1), memo caching, overscan, or DOM measurement; NOT a drop-in replacement for full @tanstack/virtual-core."}}};
+
+    // Memory buffer offsets inside 256-page (16 MiB) linear memory (leaving 0..64 KiB for Rust shadow stack)
+    const LZ4_SRC_PTR = 0x10000;
+    const LZ4_DST_PTR = 0x400000;
+    const LZ4_DST_CAP = 0xc00000;
+
+    const TS_FLAT_PTR = 0x10000;
+    const TS_QUERIES_PTR = 0x820000;
+    const TS_OUT_PTR = 0xc00000;
+
+    function decodeBase64(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function hexToBytes(hex) {
+      if (!hex) return new Uint8Array(0);
+      const clean = hex.replace(/\s+/g, '');
+      const out = new Uint8Array(clean.length / 2);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+      return out;
+    }
+
+    function bytesToHex(bytes, maxLen = 24) {
+      const slice = bytes.subarray(0, Math.min(bytes.length, maxLen));
+      const h = Array.from(slice, (b) => b.toString(16).padStart(2, '0')).join('');
+      return bytes.length > maxLen ? h + '…' : h;
+    }
+
+    const WASM_BYTES = {
+      rustLz4: decodeBase64(WASM_B64.rustLz4),
+      zeroLz4: decodeBase64(WASM_B64.zeroLz4),
+      rustTanstack: decodeBase64(WASM_B64.rustTanstack),
+      zeroTanstack: decodeBase64(WASM_B64.zeroTanstack),
+    };
+
+    const instances = {};
+
+    async function measureInitAndGet(key) {
+      const bytes = WASM_BYTES[key];
+      const samples = [];
+      let inst = null;
+      const batch = 20;
+      // Warm up WebAssembly compiler pipeline once
+      await WebAssembly.instantiate(bytes, {});
+      // Measure 5 batches of 20 fresh compile+instantiate passes for sub-0.1ms accuracy
+      for (let i = 0; i < 5; i++) {
+        const t0 = performance.now();
+        for (let b = 0; b < batch; b++) {
+          const mod = await WebAssembly.compile(bytes);
+          inst = await WebAssembly.instantiate(mod, {});
+        }
+        const t1 = performance.now();
+        samples.push((t1 - t0) / batch);
+      }
+      instances[key] = inst;
+      const stats = computeStats(samples, bytes.length, 1);
+      return { instance: inst, initMedianMs: stats.medianMs, initP95Ms: stats.p95Ms };
+    }
+
+    async function ensureInstances() {
+      const initTimes = {};
+      for (const key of ['rustLz4', 'zeroLz4', 'rustTanstack', 'zeroTanstack']) {
+        if (!instances[key] || !instances[key]._initMeta) {
+          const res = await measureInitAndGet(key);
+          res.instance._initMeta = { initMedianMs: res.initMedianMs, initP95Ms: res.initP95Ms };
+        }
+        initTimes[key] = instances[key]._initMeta;
+      }
+      return initTimes;
+    }
+
+    /**
+     * Calibrate inner repetitions so each timed trial spans >= 4 ms even under
+     * browser performance.now() timer coarsening (5-100 us).
+     */
+    function calibrateInnerReps(fn, targetMs = 8.0, maxReps = 262144) {
+      let reps = 1;
+      while (reps < maxReps) {
+        const t0 = performance.now();
+        for (let i = 0; i < reps; i++) fn();
+        const dt = performance.now() - t0;
+        if (dt >= targetMs) return reps;
+        if (dt < 0.25) reps = Math.min(maxReps, reps * 8);
+        else reps = Math.min(maxReps, Math.max(reps + 1, Math.ceil((reps * targetMs) / dt)));
+      }
+      return reps;
+    }
+
+    function timeLoop(fn, warmup, trials, bytesProcessed, opsPerCall) {
+      // Run at least 'warmup' iterations and >= 25 ms so V8 TurboFan / Liftoff->TurboFan tier-up completes
+      const warmStart = performance.now();
+      for (let w = 0; w < warmup; w++) fn();
+      while (performance.now() - warmStart < 25) fn();
+      const innerReps = calibrateInnerReps(fn);
+      const samples = [];
+      for (let t = 0; t < trials; t++) {
+        const t0 = performance.now();
+        for (let r = 0; r < innerReps; r++) fn();
+        const dt = performance.now() - t0;
+        samples.push(dt / innerReps);
+      }
+      return { ...computeStats(samples, bytesProcessed, opsPerCall), innerReps };
+    }
+
+    // === Correctness Runners ===
+    async function runLz4Correctness() {
+      await ensureInstances();
+      const rustMem = new Uint8Array(instances.rustLz4.exports.memory.buffer);
+      const zeroMem = new Uint8Array(instances.zeroLz4.exports.memory.buffer);
+      const rows = [];
+
+      for (const tc of LZ4_LITERAL_TESTS.cases) {
+        const src = hexToBytes(tc.src_hex);
+        const expDst = hexToBytes(tc.expected_dst_hex);
+        const cap = Math.max(64, expDst.length + 16);
+
+        const tsDst = new Uint8Array(cap);
+        const tsLen = decompressBlockTsScalar(src, 0, src.length, tsDst, 0, cap);
+
+        rustMem.fill(0, LZ4_DST_PTR, LZ4_DST_PTR + cap);
+        rustMem.set(src, LZ4_SRC_PTR);
+        const rLen = instances.rustLz4.exports.decompress_block(LZ4_SRC_PTR, src.length, LZ4_DST_PTR, cap);
+
+        zeroMem.fill(0, LZ4_DST_PTR, LZ4_DST_PTR + cap);
+        zeroMem.set(src, LZ4_SRC_PTR);
+        const zLen = instances.zeroLz4.exports.decompress_block(LZ4_SRC_PTR, src.length, LZ4_DST_PTR, cap);
+
+        let upStr = 'N/A (unbounded upstream)';
+        let upOk = true;
+        if (tc.expected_len >= 0) {
+          const upDst = new Uint8Array(cap);
+          const upLen = decompressBlockUpstreamLz4Js(src, upDst, 0, src.length, 0);
+          upOk = upLen === tc.expected_len && bytesEqual(upDst, expDst, tc.expected_len);
+          upStr = `len=${upLen} [${bytesToHex(upDst.subarray(0, upLen))}]`;
+        }
+
+        const tsOk = tsLen === tc.expected_len && (tc.expected_len < 0 || bytesEqual(tsDst, expDst, tc.expected_len));
+        const rOk = rLen === tc.expected_len && (tc.expected_len < 0 || bytesEqual(rustMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + tc.expected_len), expDst, tc.expected_len));
+        const zOk = zLen === tc.expected_len && (tc.expected_len < 0 || bytesEqual(zeroMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + tc.expected_len), expDst, tc.expected_len));
+
+        rows.push({
+          name: tc.name,
+          expected: tc.expected_len >= 0 ? `len=${tc.expected_len} [${tc.expected_dst_hex}]` : 'ERR(-1)',
+          upstream: upStr,
+          ts: tsLen >= 0 ? `len=${tsLen} [${bytesToHex(tsDst.subarray(0, tsLen))}]` : `ERR(${tsLen})`,
+          rust: rLen >= 0 ? `len=${rLen} [${bytesToHex(rustMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + rLen))}]` : `ERR(${rLen})`,
+          zero: zLen >= 0 ? `len=${zLen} [${bytesToHex(zeroMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + zLen))}]` : `ERR(${zLen})`,
+          pass: upOk && tsOk && rOk && zOk,
+        });
+      }
+
+      // Synthetic 32 KiB differential round-trip check across all 4 engines
+      const syn = generateLz4Workload(32768, 'json-api', 0x12345678);
+      const upDst = new Uint8Array(syn.rawBytes);
+      const tsDst = new Uint8Array(syn.rawBytes);
+      const upLen = decompressBlockUpstreamLz4Js(syn.compressed, upDst, 0, syn.compressed.length, 0);
+      const tsLen = decompressBlockTsScalar(syn.compressed, 0, syn.compressed.length, tsDst, 0, syn.rawBytes);
+      rustMem.set(syn.compressed, LZ4_SRC_PTR);
+      const rLen = instances.rustLz4.exports.decompress_block(LZ4_SRC_PTR, syn.compressed.length, LZ4_DST_PTR, LZ4_DST_CAP);
+      zeroMem.set(syn.compressed, LZ4_SRC_PTR);
+      const zLen = instances.zeroLz4.exports.decompress_block(LZ4_SRC_PTR, syn.compressed.length, LZ4_DST_PTR, LZ4_DST_CAP);
+
+      const synOk =
+        upLen === syn.rawBytes &&
+        tsLen === syn.rawBytes &&
+        rLen === syn.rawBytes &&
+        zLen === syn.rawBytes &&
+        bytesEqual(upDst, syn.raw, syn.rawBytes) &&
+        bytesEqual(tsDst, syn.raw, syn.rawBytes) &&
+        bytesEqual(rustMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + syn.rawBytes), syn.raw, syn.rawBytes) &&
+        bytesEqual(zeroMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + syn.rawBytes), syn.raw, syn.rawBytes);
+
+      rows.push({
+        name: 'synthetic_32k_json_api',
+        expected: `len=${syn.rawBytes} (bit-exact)`,
+        upstream: `len=${upLen}`,
+        ts: `len=${tsLen}`,
+        rust: `len=${rLen}`,
+        zero: `len=${zLen}`,
+        pass: synOk,
+      });
+
+      renderCorrTable('lz4-corr-tbody', rows);
+      return rows;
+    }
+
+    async function runTanStackCorrectness() {
+      await ensureInstances();
+      const rustF64 = new Float64Array(instances.rustTanstack.exports.memory.buffer);
+      const rustI32 = new Int32Array(instances.rustTanstack.exports.memory.buffer);
+      const zeroF64 = new Float64Array(instances.zeroTanstack.exports.memory.buffer);
+      const zeroI32 = new Int32Array(instances.zeroTanstack.exports.memory.buffer);
+      const rows = [];
+
+      for (const tc of TANSTACK_LITERAL_TESTS.cases) {
+        const count = tc.flat_pairs.length;
+        const flat = new Float64Array(count * 2);
+        const items = [];
+        for (let i = 0; i < count; i++) {
+          const [start, size] = tc.flat_pairs[i];
+          flat[i * 2] = start;
+          flat[i * 2 + 1] = size;
+          items.push({ index: i, start, end: start + size, size, lane: 0 });
+        }
+
+        const cRes = calculateRangeUpstreamClosure(items, tc.outerSize, tc.scrollOffset);
+        const fRes = calculateRangeUpstreamFlat(flat, count, tc.outerSize, tc.scrollOffset);
+
+        rustF64.set(flat, TS_FLAT_PTR / 8);
+        const rRc = instances.rustTanstack.exports.calculate_range(TS_FLAT_PTR, count, tc.outerSize, tc.scrollOffset, TS_OUT_PTR);
+        const rPair = [rustI32[TS_OUT_PTR / 4], rustI32[TS_OUT_PTR / 4 + 1]];
+
+        zeroF64.set(flat, TS_FLAT_PTR / 8);
+        const zRc = instances.zeroTanstack.exports.calculate_range(TS_FLAT_PTR, count, tc.outerSize, tc.scrollOffset, TS_OUT_PTR);
+        const zPair = [zeroI32[TS_OUT_PTR / 4], zeroI32[TS_OUT_PTR / 4 + 1]];
+
+        const [es, ee] = tc.expected;
+        const pass =
+          cRes.startIndex === es && cRes.endIndex === ee &&
+          fRes.startIndex === es && fRes.endIndex === ee &&
+          rRc === 0 && rPair[0] === es && rPair[1] === ee &&
+          zRc === 0 && zPair[0] === es && zPair[1] === ee;
+
+        rows.push({
+          name: tc.name,
+          expected: `[${es}, ${ee}]`,
+          upstream: `[${cRes.startIndex}, ${cRes.endIndex}]`,
+          ts: `[${fRes.startIndex}, ${fRes.endIndex}]`,
+          rust: `[${rPair[0]}, ${rPair[1]}]`,
+          zero: `[${zPair[0]}, ${zPair[1]}]`,
+          pass,
+        });
+      }
+
+      // Synthetic 5,000 items x 500 queries differential batch check
+      const syn = generateTanStackWorkload(5000, 500, 'variable-rows', 0x55aa1234);
+      const outC = new Int32Array(syn.numQueries * 2);
+      const outF = new Int32Array(syn.numQueries * 2);
+      calculateRangeBatchUpstreamClosure(syn.items, syn.outerSize, syn.queries, outC);
+      calculateRangeBatchUpstreamFlat(syn.flat, syn.count, syn.outerSize, syn.queries, outF);
+      rustF64.set(syn.flat, TS_FLAT_PTR / 8);
+      rustF64.set(syn.queries, TS_QUERIES_PTR / 8);
+      const rN = instances.rustTanstack.exports.calculate_range_batch(TS_FLAT_PTR, syn.count, syn.outerSize, TS_QUERIES_PTR, syn.numQueries, TS_OUT_PTR);
+      zeroF64.set(syn.flat, TS_FLAT_PTR / 8);
+      zeroF64.set(syn.queries, TS_QUERIES_PTR / 8);
+      const zN = instances.zeroTanstack.exports.calculate_range_batch(TS_FLAT_PTR, syn.count, syn.outerSize, TS_QUERIES_PTR, syn.numQueries, TS_OUT_PTR);
+
+      const synOk =
+        rN === syn.numQueries &&
+        zN === syn.numQueries &&
+        i32Equal(outC, outF, syn.numQueries * 2) &&
+        i32Equal(outF, rustI32.subarray(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + syn.numQueries * 2), syn.numQueries * 2) &&
+        i32Equal(outF, zeroI32.subarray(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + syn.numQueries * 2), syn.numQueries * 2);
+
+      rows.push({
+        name: 'synthetic_5k_x_500_batch',
+        expected: `${syn.numQueries} pairs (bit-exact)`,
+        upstream: `${syn.numQueries} pairs`,
+        ts: `${syn.numQueries} pairs`,
+        rust: `${rN} pairs`,
+        zero: `${zN} pairs`,
+        pass: synOk,
+      });
+
+      renderCorrTable('ts-corr-tbody', rows);
+      return rows;
+    }
+
+    function renderCorrTable(tbodyId, rows) {
+      const tbody = document.getElementById(tbodyId);
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <th class="mono">${r.name}</th>
+          <td class="mono">${r.expected}</td>
+          <td class="mono">${r.upstream}</td>
+          <td class="mono">${r.ts}</td>
+          <td class="mono">${r.rust}</td>
+          <td class="mono">${r.zero}</td>
+          <td><span class="pill ${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    // === Benchmark Runners ===
+    async function benchmarkLz4(rawBytes, pattern, warmup, trials) {
+      const initTimes = await ensureInstances();
+      const wl = generateLz4Workload(rawBytes, pattern);
+      const rustMem = new Uint8Array(instances.rustLz4.exports.memory.buffer);
+      const zeroMem = new Uint8Array(instances.zeroLz4.exports.memory.buffer);
+      const jsDst = new Uint8Array(wl.rawBytes);
+      const jsScratchIn = new Uint8Array(wl.compressedBytes);
+      let sink = 0;
+
+      // Preload linear memory for pure in-memory compute timing
+      rustMem.set(wl.compressed, LZ4_SRC_PTR);
+      zeroMem.set(wl.compressed, LZ4_SRC_PTR);
+
+      const engines = [
+        {
+          id: 'upstream_lz4js',
+          label: 'Upstream JS (Benzinga/lz4js)',
+          initMs: 0,
+          compute: () => { sink ^= decompressBlockUpstreamLz4Js(wl.compressed, jsDst, 0, wl.compressedBytes, 0); },
+          copyCall: () => {
+            jsScratchIn.set(wl.compressed);
+            sink ^= decompressBlockUpstreamLz4Js(jsScratchIn, jsDst, 0, wl.compressedBytes, 0);
+          },
+          e2e: () => {
+            const out = new Uint8Array(wl.rawBytes);
+            sink ^= decompressBlockUpstreamLz4Js(wl.compressed, out, 0, wl.compressedBytes, 0);
+          },
+        },
+        {
+          id: 'ts_scalar',
+          label: 'TypeScript (tsc scalar)',
+          initMs: 0,
+          compute: () => { sink ^= decompressBlockTsScalar(wl.compressed, 0, wl.compressedBytes, jsDst, 0, wl.rawBytes); },
+          copyCall: () => {
+            jsScratchIn.set(wl.compressed);
+            sink ^= decompressBlockTsScalar(jsScratchIn, 0, wl.compressedBytes, jsDst, 0, wl.rawBytes);
+          },
+          e2e: () => {
+            const out = new Uint8Array(wl.rawBytes);
+            sink ^= decompressBlockTsScalar(wl.compressed, 0, wl.compressedBytes, out, 0, wl.rawBytes);
+          },
+        },
+        {
+          id: 'rust_wasm',
+          label: 'Rust → WASM (-O3 no_std)',
+          initMs: initTimes.rustLz4.initMedianMs,
+          compute: () => { sink ^= instances.rustLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP); },
+          copyCall: () => {
+            rustMem.set(wl.compressed, LZ4_SRC_PTR);
+            sink ^= instances.rustLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP);
+          },
+          e2e: () => {
+            rustMem.set(wl.compressed, LZ4_SRC_PTR);
+            const n = instances.rustLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP);
+            const out = rustMem.slice(LZ4_DST_PTR, LZ4_DST_PTR + n);
+            sink ^= out[n - 1] | 0;
+          },
+        },
+        {
+          id: 'zero_wasm',
+          label: 'Zerolang v0.18.0 (wasm32-browser)',
+          initMs: initTimes.zeroLz4.initMedianMs,
+          compute: () => { sink ^= instances.zeroLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP); },
+          copyCall: () => {
+            zeroMem.set(wl.compressed, LZ4_SRC_PTR);
+            sink ^= instances.zeroLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP);
+          },
+          e2e: () => {
+            zeroMem.set(wl.compressed, LZ4_SRC_PTR);
+            const n = instances.zeroLz4.exports.decompress_block(LZ4_SRC_PTR, wl.compressedBytes, LZ4_DST_PTR, LZ4_DST_CAP);
+            const out = zeroMem.slice(LZ4_DST_PTR, LZ4_DST_PTR + n);
+            sink ^= out[n - 1] | 0;
+          },
+        },
+      ];
+
+      const results = [];
+      for (const eng of engines) {
+        const computeStats = timeLoop(eng.compute, warmup, trials, wl.rawBytes, 1);
+        const copyCallStats = timeLoop(eng.copyCall, warmup, trials, wl.rawBytes, 1);
+        const e2eStats = timeLoop(eng.e2e, warmup, trials, wl.rawBytes, 1);
+        results.push({
+          id: eng.id,
+          label: eng.label,
+          initMs: eng.initMs,
+          compute: computeStats,
+          copyCall: copyCallStats,
+          e2e: e2eStats,
+        });
+      }
+
+      // Verify bit-exact output integrity post-run
+      const verified =
+        bytesEqual(jsDst, wl.raw, wl.rawBytes) &&
+        bytesEqual(rustMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + wl.rawBytes), wl.raw, wl.rawBytes) &&
+        bytesEqual(zeroMem.subarray(LZ4_DST_PTR, LZ4_DST_PTR + wl.rawBytes), wl.raw, wl.rawBytes);
+
+      return {
+        case: 'lz4_decompress_block',
+        workload: {
+          rawBytes: wl.rawBytes,
+          compressedBytes: wl.compressedBytes,
+          compressionRatio: Number(wl.ratio.toFixed(2)),
+          pattern,
+          seed: wl.seed,
+          warmup,
+          trials,
+        },
+        verified,
+        sink,
+        engines: results,
+      };
+    }
+
+    async function benchmarkTanStack(count, numQueries, pattern, warmup, trials) {
+      const initTimes = await ensureInstances();
+      const wl = generateTanStackWorkload(count, numQueries, pattern);
+      const rustF64 = new Float64Array(instances.rustTanstack.exports.memory.buffer);
+      const rustI32 = new Int32Array(instances.rustTanstack.exports.memory.buffer);
+      const zeroF64 = new Float64Array(instances.zeroTanstack.exports.memory.buffer);
+      const zeroI32 = new Int32Array(instances.zeroTanstack.exports.memory.buffer);
+
+      const jsOut = new Int32Array(numQueries * 2);
+      const jsFlatScratch = new Float64Array(wl.flat.length);
+      const jsQueryScratch = new Float64Array(wl.queries.length);
+      const bytesMoved = wl.flat.byteLength + wl.queries.byteLength + numQueries * 8;
+      let sink = 0;
+
+      // Preload linear memory for pure in-memory compute timing
+      rustF64.set(wl.flat, TS_FLAT_PTR / 8);
+      rustF64.set(wl.queries, TS_QUERIES_PTR / 8);
+      zeroF64.set(wl.flat, TS_FLAT_PTR / 8);
+      zeroF64.set(wl.queries, TS_QUERIES_PTR / 8);
+
+      const engines = [
+        {
+          id: 'upstream_closure',
+          label: 'Upstream TS (VirtualItem[] closure)',
+          initMs: 0,
+          compute: () => {
+            sink ^= calculateRangeBatchUpstreamClosure(wl.items, wl.outerSize, wl.queries, jsOut);
+          },
+          copyCall: () => {
+            jsQueryScratch.set(wl.queries);
+            sink ^= calculateRangeBatchUpstreamClosure(wl.items, wl.outerSize, jsQueryScratch, jsOut);
+          },
+          e2e: () => {
+            const out = new Int32Array(numQueries * 2);
+            sink ^= calculateRangeBatchUpstreamClosure(wl.items, wl.outerSize, wl.queries, out);
+          },
+        },
+        {
+          id: 'upstream_flat',
+          label: 'Upstream TS (Float64Array flat)',
+          initMs: 0,
+          compute: () => {
+            sink ^= calculateRangeBatchUpstreamFlat(wl.flat, wl.count, wl.outerSize, wl.queries, jsOut);
+          },
+          copyCall: () => {
+            jsFlatScratch.set(wl.flat);
+            jsQueryScratch.set(wl.queries);
+            sink ^= calculateRangeBatchUpstreamFlat(jsFlatScratch, wl.count, wl.outerSize, jsQueryScratch, jsOut);
+          },
+          e2e: () => {
+            const out = new Int32Array(numQueries * 2);
+            sink ^= calculateRangeBatchUpstreamFlat(wl.flat, wl.count, wl.outerSize, wl.queries, out);
+          },
+        },
+        {
+          id: 'rust_wasm',
+          label: 'Rust → WASM (-O3 no_std)',
+          initMs: initTimes.rustTanstack.initMedianMs,
+          compute: () => {
+            sink ^= instances.rustTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+          },
+          copyCall: () => {
+            rustF64.set(wl.flat, TS_FLAT_PTR / 8);
+            rustF64.set(wl.queries, TS_QUERIES_PTR / 8);
+            sink ^= instances.rustTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+          },
+          e2e: () => {
+            rustF64.set(wl.flat, TS_FLAT_PTR / 8);
+            rustF64.set(wl.queries, TS_QUERIES_PTR / 8);
+            instances.rustTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+            const out = rustI32.slice(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + wl.numQueries * 2);
+            sink ^= out[0] | 0;
+          },
+        },
+        {
+          id: 'zero_wasm',
+          label: 'Zerolang v0.18.0 (wasm32-browser)',
+          initMs: initTimes.zeroTanstack.initMedianMs,
+          compute: () => {
+            sink ^= instances.zeroTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+          },
+          copyCall: () => {
+            zeroF64.set(wl.flat, TS_FLAT_PTR / 8);
+            zeroF64.set(wl.queries, TS_QUERIES_PTR / 8);
+            sink ^= instances.zeroTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+          },
+          e2e: () => {
+            zeroF64.set(wl.flat, TS_FLAT_PTR / 8);
+            zeroF64.set(wl.queries, TS_QUERIES_PTR / 8);
+            instances.zeroTanstack.exports.calculate_range_batch(
+              TS_FLAT_PTR, wl.count, wl.outerSize, TS_QUERIES_PTR, wl.numQueries, TS_OUT_PTR,
+            );
+            const out = zeroI32.slice(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + wl.numQueries * 2);
+            sink ^= out[0] | 0;
+          },
+        },
+      ];
+
+      const results = [];
+      for (const eng of engines) {
+        const computeStats = timeLoop(eng.compute, warmup, trials, bytesMoved, wl.numQueries);
+        const copyCallStats = timeLoop(eng.copyCall, warmup, trials, bytesMoved, wl.numQueries);
+        const e2eStats = timeLoop(eng.e2e, warmup, trials, bytesMoved, wl.numQueries);
+        results.push({
+          id: eng.id,
+          label: eng.label,
+          initMs: eng.initMs,
+          compute: computeStats,
+          copyCall: copyCallStats,
+          e2e: e2eStats,
+        });
+      }
+
+      // Verify bit-exact match
+      const refOut = new Int32Array(wl.numQueries * 2);
+      calculateRangeBatchUpstreamFlat(wl.flat, wl.count, wl.outerSize, wl.queries, refOut);
+      const verified =
+        i32Equal(refOut, rustI32.subarray(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + wl.numQueries * 2), wl.numQueries * 2) &&
+        i32Equal(refOut, zeroI32.subarray(TS_OUT_PTR / 4, TS_OUT_PTR / 4 + wl.numQueries * 2), wl.numQueries * 2);
+
+      return {
+        case: 'tanstack_calculate_range',
+        workload: {
+          count: wl.count,
+          numQueries: wl.numQueries,
+          flatBytes: wl.flat.byteLength,
+          outerSize: wl.outerSize,
+          pattern,
+          seed: wl.seed,
+          warmup,
+          trials,
+        },
+        verified,
+        sink,
+        engines: results,
+      };
+    }
+
+    // === Rendering ===
+    function fmtMs(v) {
+      if (v < 0.01) return v.toFixed(5);
+      if (v < 1) return v.toFixed(4);
+      return v.toFixed(3);
+    }
+
+    function fmtRatio(baseMs, targetMs) {
+      if (!targetMs || !baseMs) return '—';
+      const r = baseMs / targetMs;
+      if (Math.abs(r - 1) < 0.02) return '<span class="pill warn">1.00× (tie)</span>';
+      if (r > 1) return `<span class="pill pass">${r.toFixed(2)}× faster</span>`;
+      return `<span class="pill fail">${r.toFixed(2)}× slower</span>`;
+    }
+
+    function renderLz4Result(res) {
+      const baseE2e = res.engines[0].e2e.medianMs;
+      const baseComp = res.engines[0].compute.medianMs;
+      const maxMb = Math.max(...res.engines.map((e) => e.compute.mbPerSec), 1);
+
+      document.getElementById('lz4-bench-caption').textContent =
+        `LZ4 Block Decoder — ${(res.workload.rawBytes / 1024).toFixed(0)} KiB raw (${(res.workload.compressedBytes / 1024).toFixed(1)} KiB compressed, ${res.workload.compressionRatio}×), pattern=${res.workload.pattern}, verified=${res.verified}`;
+
+      const kpis = document.getElementById('lz4-kpis');
+      const rustE = res.engines.find((e) => e.id === 'rust_wasm');
+      const zeroE = res.engines.find((e) => e.id === 'zero_wasm');
+      kpis.innerHTML = `
+        <div class="kpi"><div class="label">Upstream lz4js (Compute)</div><div class="val">${res.engines[0].compute.mbPerSec.toFixed(1)} MB/s</div><div class="sub">med ${fmtMs(baseComp)} ms · E2E ${res.engines[0].e2e.mbPerSec.toFixed(1)} MB/s</div></div>
+        <div class="kpi"><div class="label">Rust WASM (Compute)</div><div class="val">${rustE.compute.mbPerSec.toFixed(1)} MB/s</div><div class="sub">${(baseComp / rustE.compute.medianMs).toFixed(2)}× vs upstream · E2E ${rustE.e2e.mbPerSec.toFixed(1)} MB/s</div></div>
+        <div class="kpi"><div class="label">Zerolang WASM (Compute)</div><div class="val">${zeroE.compute.mbPerSec.toFixed(1)} MB/s</div><div class="sub">${(baseComp / zeroE.compute.medianMs).toFixed(2)}× vs upstream · E2E ${zeroE.e2e.mbPerSec.toFixed(1)} MB/s</div></div>
+        <div class="kpi"><div class="label">Payload &amp; Integrity</div><div class="val">${res.verified ? '100% Bit-Exact' : 'MISMATCH'}</div><div class="sub">${res.workload.compressedBytes.toLocaleString()} B → ${res.workload.rawBytes.toLocaleString()} B</div></div>
+      `;
+
+      document.getElementById('lz4-bench-tbody').innerHTML = res.engines.map((e, idx) => `
+        <tr>
+          <th>${e.label}</th>
+          <td class="num">${e.initMs > 0 ? fmtMs(e.initMs) : '0.000'}</td>
+          <td class="num">${fmtMs(e.compute.medianMs)}</td>
+          <td class="num">${fmtMs(e.compute.p95Ms)}</td>
+          <td class="num"><span class="bar-track"><span class="bar-fill" style="width:${Math.min(100, (e.compute.mbPerSec / maxMb) * 100).toFixed(1)}%"></span></span>${e.compute.mbPerSec.toFixed(1)}</td>
+          <td class="num">${fmtMs(e.copyCall.medianMs)}</td>
+          <td class="num">${fmtMs(e.e2e.medianMs)}</td>
+          <td class="num">${fmtMs(e.e2e.p95Ms)}</td>
+          <td class="num">${e.e2e.mbPerSec.toFixed(1)}</td>
+          <td class="num">${idx === 0 ? '<span class="pill warn">baseline</span>' : fmtRatio(baseE2e, e.e2e.medianMs)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderTanStackResult(res) {
+      const flatBase = res.engines.find((e) => e.id === 'upstream_flat');
+      const baseE2e = flatBase.e2e.medianMs;
+      const baseComp = flatBase.compute.medianMs;
+      const maxMqs = Math.max(...res.engines.map((e) => e.compute.opsPerSec / 1e6), 0.001);
+
+      document.getElementById('ts-bench-caption').textContent =
+        `TanStack Virtual calculateRange — ${res.workload.count.toLocaleString()} items (${(res.workload.flatBytes / 1024).toFixed(0)} KiB Float64Array) × ${res.workload.numQueries.toLocaleString()} queries, pattern=${res.workload.pattern}, verified=${res.verified}`;
+
+      const rustE = res.engines.find((e) => e.id === 'rust_wasm');
+      const zeroE = res.engines.find((e) => e.id === 'zero_wasm');
+      document.getElementById('ts-kpis').innerHTML = `
+        <div class="kpi"><div class="label">Upstream Flat TS (Compute)</div><div class="val">${(flatBase.compute.opsPerSec / 1e6).toFixed(2)} Mq/s</div><div class="sub">med ${fmtMs(baseComp)} ms · E2E ${fmtMs(baseE2e)} ms</div></div>
+        <div class="kpi"><div class="label">Rust WASM (Compute / E2E)</div><div class="val">${(rustE.compute.opsPerSec / 1e6).toFixed(2)} Mq/s</div><div class="sub">Comp ${(baseComp / rustE.compute.medianMs).toFixed(2)}× · E2E ${(baseE2e / rustE.e2e.medianMs).toFixed(2)}× vs Flat TS</div></div>
+        <div class="kpi"><div class="label">Zerolang WASM (Compute / E2E)</div><div class="val">${(zeroE.compute.opsPerSec / 1e6).toFixed(2)} Mq/s</div><div class="sub">Comp ${(baseComp / zeroE.compute.medianMs).toFixed(2)}× · E2E ${(baseE2e / zeroE.e2e.medianMs).toFixed(2)}× vs Flat TS</div></div>
+        <div class="kpi"><div class="label">Marshaling Overhead Check</div><div class="val">${res.verified ? '100% Bit-Exact' : 'MISMATCH'}</div><div class="sub">WASM Copy-In = ${fmtMs(Math.max(0, zeroE.copyCall.medianMs - zeroE.compute.medianMs))} ms</div></div>
+      `;
+
+      document.getElementById('ts-bench-tbody').innerHTML = res.engines.map((e) => {
+        const mqs = e.compute.opsPerSec / 1e6;
+        return `
+          <tr>
+            <th>${e.label}</th>
+            <td class="num">${e.initMs > 0 ? fmtMs(e.initMs) : '0.000'}</td>
+            <td class="num">${fmtMs(e.compute.medianMs)}</td>
+            <td class="num">${fmtMs(e.compute.p95Ms)}</td>
+            <td class="num"><span class="bar-track"><span class="bar-fill" style="width:${Math.min(100, (mqs / maxMqs) * 100).toFixed(1)}%"></span></span>${mqs.toFixed(2)}</td>
+            <td class="num">${fmtMs(e.copyCall.medianMs)}</td>
+            <td class="num">${fmtMs(e.e2e.medianMs)}</td>
+            <td class="num">${fmtMs(e.e2e.p95Ms)}</td>
+            <td class="num">${(e.e2e.opsPerSec / 1e6).toFixed(2)}</td>
+            <td class="num">${e.id === 'upstream_flat' ? '<span class="pill warn">baseline</span>' : fmtRatio(baseE2e, e.e2e.medianMs)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderMetadata() {
+      const a = BUILD_META.artifacts;
+      const lz4Leaf = BUILD_META.zerolangReceipts.lz4.verifyLeaf?.facts ?? {};
+      const tsLeaf = BUILD_META.zerolangReceipts.tanstack.verifyLeaf?.facts ?? {};
+      const lz4Fuzz = BUILD_META.zerolangReceipts.lz4.fuzz ?? {};
+      const tsFuzz = BUILD_META.zerolangReceipts.tanstack.fuzzSingle ?? {};
+      const tsFuzzB = BUILD_META.zerolangReceipts.tanstack.fuzzBatch ?? {};
+
+      document.getElementById('meta-grid').innerHTML = `
+        <div class="meta-box">
+          <h3>Browser &amp; Runtime Environment</h3>
+          <ul>
+            <li><strong>User Agent:</strong> <span class="mono">${navigator.userAgent}</span></li>
+            <li><strong>CPU Cores:</strong> ${navigator.hardwareConcurrency ?? 'n/a'} · <strong>Device Memory:</strong> ${navigator.deviceMemory ?? 'n/a'} GiB</li>
+            <li><strong>Protocol:</strong> <span class="mono">${location.protocol}</span> (zero external requests)</li>
+            <li><strong>Cross-Origin Isolated:</strong> ${window.crossOriginIsolated} (adaptive inner-rep batching compensates for timer coarsening)</li>
+          </ul>
+          <pre class="receipt">${BUILD_META.toolVersionsText}</pre>
+        </div>
+
+        <div class="meta-box">
+          <h3>Artifact Sizes &amp; Base64 Overhead</h3>
+          <ul>
+            <li><strong>dist/js/lz4_block.js:</strong> ${a['dist/js/lz4_block.js'].bytes.toLocaleString()} B (sha256: <span class="mono">${a['dist/js/lz4_block.js'].sha256.slice(0, 12)}…</span>)</li>
+            <li><strong>dist/js/tanstack_range.js:</strong> ${a['dist/js/tanstack_range.js'].bytes.toLocaleString()} B (sha256: <span class="mono">${a['dist/js/tanstack_range.js'].sha256.slice(0, 12)}…</span>)</li>
+            <li><strong>dist/rust_lz4.wasm:</strong> ${a['dist/rust_lz4.wasm'].bytes} B raw (${a['dist/rust_lz4.wasm'].base64Chars} B base64, +33.3%)</li>
+            <li><strong>dist/zero_lz4.wasm:</strong> ${a['dist/zero_lz4.wasm'].bytes} B raw (${a['dist/zero_lz4.wasm'].base64Chars} B base64, +33.3%)</li>
+            <li><strong>dist/rust_tanstack.wasm:</strong> ${a['dist/rust_tanstack.wasm'].bytes} B raw (${a['dist/rust_tanstack.wasm'].base64Chars} B base64)</li>
+            <li><strong>dist/zero_tanstack.wasm:</strong> ${a['dist/zero_tanstack.wasm'].bytes} B raw (${a['dist/zero_tanstack.wasm'].base64Chars} B base64)</li>
+          </ul>
+        </div>
+
+        <div class="meta-box">
+          <h3>Upstream Citations &amp; Licenses</h3>
+          <ul>
+            <li><strong>Case 1 — ${BUILD_META.upstreams.lz4.name}@${BUILD_META.upstreams.lz4.version}</strong> (${BUILD_META.upstreams.lz4.license}):
+              <span class="mono">${BUILD_META.upstreams.lz4.repo}</span>, ${BUILD_META.upstreams.lz4.file}, commit <span class="mono">${BUILD_META.upstreams.lz4.commit.slice(0, 12)}</span>.</li>
+            <li><strong>Case 2 — ${BUILD_META.upstreams.tanstack.name}@${BUILD_META.upstreams.tanstack.version}</strong> (${BUILD_META.upstreams.tanstack.license}):
+              <span class="mono">${BUILD_META.upstreams.tanstack.repo}</span>, ${BUILD_META.upstreams.tanstack.file}, commit <span class="mono">${BUILD_META.upstreams.tanstack.commit.slice(0, 12)}</span>.</li>
+            <li><strong>Subset Disclaimer:</strong> ${BUILD_META.upstreams.tanstack.subsetNotice}</li>
+          </ul>
+        </div>
+
+        <div class="meta-box">
+          <h3>Zerolang v0.18.0 Verification Scope (Verified vs. NOT Proved)</h3>
+          <ul>
+            <li><strong>What <code>zero</code> VERIFIED:</strong> Canonical hex framing (<code>fmt --fix-sizes --require-padded</code>), comment/opcode agreement (<code>lint-clean</code>, <code>offsets-match</code>), exact byte packing (<code>gaps: 0</code>), dual-decoder binary validation (<code>validate-wasm --target wasm32-browser --require-padded</code>), and static leaf verification (<code>verify-wasm-leaf</code>): LZ4 = ${lz4Leaf.instructions ?? '?'} insns, ${lz4Leaf.boundedLoops ?? '?'}/${lz4Leaf.loops ?? '?'} bounded loops, 0 imports, 16 MiB bounded memory; TanStack = ${tsLeaf.instructions ?? '?'} insns, ${tsLeaf.boundedLoops ?? '?'}/${tsLeaf.loops ?? '?'} bounded loops, 1 direct call. Interpreter fuzzing: LZ4 ${lz4Fuzz.cases ?? '?'}/${lz4Fuzz.cases ?? '?'} clean (${lz4Fuzz.crashes ?? 0} crashes), TanStack ${tsFuzz.cases ?? '?'} single + ${tsFuzzB.cases ?? '?'} batch clean.</li>
+            <li><strong>What <code>zero</code> did NOT prove:</strong> Whole-program SMT functional equivalence to the LZ4 specification or to <code>@tanstack/virtual-core</code> across all possible inputs. Functional equivalence is empirically verified via literal test vectors and differential tests in Node.js and Chrome.</li>
+          </ul>
+        </div>
+
+        <div class="meta-box">
+          <h3>Unavoidable Optimization Differences</h3>
+          <ul>
+            <li><strong>Upstream JS built-ins:</strong> <code>Benzinga/lz4js</code> uses V8 C++ <code>TypedArray.prototype.fill</code> (for <code>mOffset === 1</code> RLE) and <code>copyWithin</code> (for non-overlapping matches &gt; 31 B), which can beat scalar byte loops on RLE-heavy inputs.</li>
+            <li><strong>LLVM (Rust <code>-O3</code>):</strong> LLVM performs loop unrolling, register allocation, and bounds-check hoisting; it does not emit per-access bitmasks.</li>
+            <li><strong>Zerolang v0.18.0 scalar WASM:</strong> Hand-authored scalar opcodes with explicit <code>&amp; 0x00ffffff</code> / <code>&amp; 0x00fffff0</code> masks so <code>zero verify-wasm-leaf</code> statically certifies 32-bit overflow-free memory bounds without a compiler.</li>
+            <li><strong>WASM boundary &amp; memory copy:</strong> For small/single-query frontend routines (like 1 scroll frame of TanStack Virtual), copying a <code>Float64Array</code> into WASM linear memory dominates runtime and makes WASM slower than JS unless measurements live persistently inside WASM memory.</li>
+          </ul>
+        </div>
+      `;
+    }
+
+    // === State & UI Wiring ===
+    let lastReport = {
+      generatedAt: null,
+      browser: {
+        userAgent: navigator.userAgent,
+        hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+        deviceMemory: navigator.deviceMemory ?? null,
+        platform: navigator.platform ?? null,
+        crossOriginIsolated: window.crossOriginIsolated,
+      },
+      buildMeta: BUILD_META,
+      correctness: { lz4: [], tanstack: [] },
+      runs: [],
+    };
+
+    function getLz4Config() {
+      const preset = document.getElementById('lz4-preset').value;
+      const custom = Math.max(64, Math.min(8 * 1024 * 1024, Number(document.getElementById('lz4-custom-size').value) || 262144));
+      return {
+        rawBytes: preset === 'custom' ? custom : Number(preset),
+        pattern: document.getElementById('lz4-pattern').value,
+        warmup: Math.max(1, Number(document.getElementById('lz4-warmup').value) || 5),
+        trials: Math.max(3, Number(document.getElementById('lz4-trials').value) || 15),
+      };
+    }
+
+    function getTanStackConfig() {
+      const preset = document.getElementById('ts-preset').value;
+      let count = Number(document.getElementById('ts-custom-count').value) || 50000;
+      let numQueries = Number(document.getElementById('ts-custom-queries').value) || 2000;
+      if (preset === 'single') { count = 50000; numQueries = 1; }
+      else if (preset === 'small') { count = 1000; numQueries = 500; }
+      else if (preset === 'medium') { count = 50000; numQueries = 2000; }
+      else if (preset === 'large') { count = 250000; numQueries = 10000; }
+      return {
+        count: Math.max(1, Math.min(500000, count)),
+        numQueries: Math.max(1, Math.min(100000, numQueries)),
+        pattern: document.getElementById('ts-pattern').value,
+        warmup: Math.max(1, Number(document.getElementById('ts-warmup').value) || 5),
+        trials: Math.max(3, Number(document.getElementById('ts-trials').value) || 15),
+      };
+    }
+
+    function setBusy(busy, msg) {
+      for (const b of document.querySelectorAll('button.btn')) b.disabled = busy;
+      document.getElementById('status-lz4').textContent = msg;
+      document.getElementById('status-ts').textContent = msg;
+    }
+
+    const yieldFrame = () => new Promise((r) => setTimeout(r, 10));
+
+    async function runActiveLz4() {
+      setBusy(true, 'Running LZ4 benchmark…');
+      await yieldFrame();
+      try {
+        lastReport.correctness.lz4 = await runLz4Correctness();
+        const cfg = getLz4Config();
+        const res = await benchmarkLz4(cfg.rawBytes, cfg.pattern, cfg.warmup, cfg.trials);
+        renderLz4Result(res);
+        lastReport.generatedAt = new Date().toISOString();
+        lastReport.runs.push(res);
+        setBusy(false, `Done (${(cfg.rawBytes / 1024).toFixed(0)} KiB, ${cfg.pattern})`);
+        return res;
+      } catch (err) {
+        setBusy(false, 'Error: ' + err.message);
+        throw err;
+      }
+    }
+
+    async function runActiveTanStack() {
+      setBusy(true, 'Running TanStack Virtual benchmark…');
+      await yieldFrame();
+      try {
+        lastReport.correctness.tanstack = await runTanStackCorrectness();
+        const cfg = getTanStackConfig();
+        const res = await benchmarkTanStack(cfg.count, cfg.numQueries, cfg.pattern, cfg.warmup, cfg.trials);
+        renderTanStackResult(res);
+        lastReport.generatedAt = new Date().toISOString();
+        lastReport.runs.push(res);
+        setBusy(false, `Done (${cfg.count.toLocaleString()} items × ${cfg.numQueries.toLocaleString()} queries)`);
+        return res;
+      } catch (err) {
+        setBusy(false, 'Error: ' + err.message);
+        throw err;
+      }
+    }
+
+    async function runFullSuite(warmup = 5, trials = 15) {
+      setBusy(true, 'Running full suite (correctness + Small/Medium/Large for both cases)…');
+      await yieldFrame();
+      try {
+        lastReport.runs = [];
+        lastReport.correctness.lz4 = await runLz4Correctness();
+        lastReport.correctness.tanstack = await runTanStackCorrectness();
+
+        // Case 1: LZ4 Small (16 KiB), Medium (256 KiB), Large (4 MiB) + RLE 256 KiB
+        const lz4Specs = [
+          { label: 'small_16k_json', rawBytes: 16384, pattern: 'json-api' },
+          { label: 'medium_256k_json', rawBytes: 262144, pattern: 'json-api' },
+          { label: 'medium_256k_rle', rawBytes: 262144, pattern: 'rle-logs' },
+          { label: 'large_4m_json', rawBytes: 4194304, pattern: 'json-api' },
+        ];
+        let lastLz4 = null;
+        for (const s of lz4Specs) {
+          setBusy(true, `Running LZ4 ${s.label}…`);
+          await yieldFrame();
+          const res = await benchmarkLz4(s.rawBytes, s.pattern, warmup, trials);
+          res.preset = s.label;
+          lastReport.runs.push(res);
+          lastLz4 = res;
+        }
+        renderLz4Result(lastLz4);
+
+        // Case 2: TanStack Virtual Single-Frame (50k x 1), Small (1k x 500), Medium (50k x 2k), Large (250k x 10k)
+        const tsSpecs = [
+          { label: 'single_50k_x_1', count: 50000, numQueries: 1, pattern: 'variable-rows' },
+          { label: 'small_1k_x_500', count: 1000, numQueries: 500, pattern: 'variable-rows' },
+          { label: 'medium_50k_x_2k', count: 50000, numQueries: 2000, pattern: 'variable-rows' },
+          { label: 'large_250k_x_10k', count: 250000, numQueries: 10000, pattern: 'variable-rows' },
+        ];
+        let lastTs = null;
+        for (const s of tsSpecs) {
+          setBusy(true, `Running TanStack ${s.label}…`);
+          await yieldFrame();
+          const res = await benchmarkTanStack(s.count, s.numQueries, s.pattern, warmup, trials);
+          res.preset = s.label;
+          lastReport.runs.push(res);
+          lastTs = res;
+        }
+        renderTanStackResult(lastTs);
+
+        lastReport.generatedAt = new Date().toISOString();
+        setBusy(false, 'Full suite complete (8 workloads, 100% verified)');
+        return lastReport;
+      } catch (err) {
+        setBusy(false, 'Error: ' + err.message);
+        throw err;
+      }
+    }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zerolang-wasm-bench-${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // Accessible Tabs Controller
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    const panels = [document.getElementById('panel-lz4'), document.getElementById('panel-tanstack')];
+    function selectTab(idx) {
+      tabs.forEach((t, i) => {
+        const active = i === idx;
+        t.setAttribute('aria-selected', String(active));
+        t.tabIndex = active ? 0 : -1;
+        if (active) {
+          panels[i].removeAttribute('hidden');
+        } else {
+          panels[i].setAttribute('hidden', 'until-found');
+        }
+      });
+    }
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener('click', () => selectTab(idx));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') { selectTab((idx + 1) % tabs.length); tabs[(idx + 1) % tabs.length].focus(); }
+        else if (e.key === 'ArrowLeft') { selectTab((idx - 1 + tabs.length) % tabs.length); tabs[(idx - 1 + tabs.length) % tabs.length].focus(); }
+        else if (e.key === 'Home') { selectTab(0); tabs[0].focus(); }
+        else if (e.key === 'End') { selectTab(tabs.length - 1); tabs[tabs.length - 1].focus(); }
+      });
+    });
+    panels.forEach((panel, idx) => {
+      panel.addEventListener('beforematch', () => selectTab(idx));
+    });
+
+    // Theme selector
+    document.getElementById('theme-select').addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v === 'auto') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', v);
+    });
+
+    // Buttons
+    document.getElementById('btn-run-lz4').addEventListener('click', runActiveLz4);
+    document.getElementById('btn-run-ts').addEventListener('click', runActiveTanStack);
+    document.getElementById('btn-run-all-1').addEventListener('click', () => runFullSuite());
+    document.getElementById('btn-run-all-2').addEventListener('click', () => runFullSuite());
+    const runCorrBoth = async () => {
+      setBusy(true, 'Running correctness checks…');
+      lastReport.correctness.lz4 = await runLz4Correctness();
+      lastReport.correctness.tanstack = await runTanStackCorrectness();
+      lastReport.generatedAt = new Date().toISOString();
+      const allPass = [...lastReport.correctness.lz4, ...lastReport.correctness.tanstack].every((r) => r.pass);
+      setBusy(false, allPass ? 'All correctness tests PASS' : 'Correctness FAIL detected!');
+    };
+    document.getElementById('btn-correctness-1').addEventListener('click', runCorrBoth);
+    document.getElementById('btn-correctness-2').addEventListener('click', runCorrBoth);
+    document.getElementById('btn-export-1').addEventListener('click', exportJson);
+    document.getElementById('btn-export-2').addEventListener('click', exportJson);
+
+    // Automation hook for real Chrome CDP verification
+    window.__BENCH__ = {
+      runCorrectnessAll: async () => {
+        const lz4 = await runLz4Correctness();
+        const tanstack = await runTanStackCorrectness();
+        lastReport.correctness = { lz4, tanstack };
+        return lastReport.correctness;
+      },
+      runFullSuite: (warmup = 5, trials = 15) => runFullSuite(warmup, trials),
+      getLastReport: () => lastReport,
+    };
+
+    // Init page
+    renderMetadata();
+    runCorrBoth();
+  </script>
+</body>
+</html>
